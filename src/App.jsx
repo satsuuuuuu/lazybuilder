@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -149,7 +149,42 @@ export default function App() {
   const [activeCategory, setActiveCategory] = useState("Sections");
   const [viewport, setViewport] = useState("desktop");
   const [selectedId, setSelectedId] = useState(() => sections[0]?.id || null);
-  const [replayMap, setReplayMap] = useState({});
+  const [selectedCanvasElId, setSelectedCanvasElId] = useState(null);
+  const [selectedCanvasElIds, setSelectedCanvasElIds] = useState([]);
+
+  useEffect(() => {
+    if (view !== "builder") return;
+    const onKeyDown = (e) => {
+      if (e.key !== "Backspace" && e.key !== "Delete") return;
+      const target = e.target;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable ||
+          target.closest?.('[contenteditable="true"]'));
+      if (isEditable) return;
+      const currentSelected = sections.find((s) => s.id === selectedId) || null;
+      if (!currentSelected || currentSelected.type !== "blank_canvas") return;
+      const els = Array.isArray(currentSelected.props?.elements) ? currentSelected.props.elements : [];
+      const idsToRemove =
+        Array.isArray(selectedCanvasElIds) && selectedCanvasElIds.length > 0
+          ? selectedCanvasElIds
+          : selectedCanvasElId
+          ? [selectedCanvasElId]
+          : [];
+      if (idsToRemove.length === 0) return;
+      e.preventDefault();
+      updateProps(currentSelected.id, {
+        elements: els.filter((item) => !idsToRemove.includes(item.id)),
+      });
+      setSelectedCanvasElIds([]);
+      setSelectedCanvasElId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [view, sections, selectedId, selectedCanvasElId, selectedCanvasElIds]);  const [replayMap, setReplayMap] = useState({});
   const [activeTypoField, setActiveTypoField] = useState(null);
   const [draggedLayerIdx, setDraggedLayerIdx] = useState(null);
   const [dragOverLayerIdx, setDragOverLayerIdx] = useState(null);
@@ -341,6 +376,40 @@ export default function App() {
     setTrashedProjects([]);
   };
 
+  useEffect(() => {
+    if (view !== "builder") return;
+    const onKeyDown = (e) => {
+      if (e.key !== "Backspace" && e.key !== "Delete") return;
+      const target = e.target;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable ||
+          target.closest?.('[contenteditable="true"]'));
+      if (isEditable) return;
+      const currentSelected = sections.find((s) => s.id === selectedId) || null;
+      if (!currentSelected || currentSelected.type !== "blank_canvas") return;
+      const els = Array.isArray(currentSelected.props?.elements) ? currentSelected.props.elements : [];
+      const idsToRemove =
+        Array.isArray(selectedCanvasElIds) && selectedCanvasElIds.length > 0
+          ? selectedCanvasElIds
+          : selectedCanvasElId
+          ? [selectedCanvasElId]
+          : [];
+      if (idsToRemove.length === 0) return;
+      e.preventDefault();
+      updateProps(currentSelected.id, {
+        elements: els.filter((item) => !idsToRemove.includes(item.id)),
+      });
+      setSelectedCanvasElIds([]);
+      setSelectedCanvasElId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [view, sections, selectedId, selectedCanvasElId, selectedCanvasElIds]);
+
   if (view === "menu") {
     return (
       <ProjectsMenuPage
@@ -359,6 +428,7 @@ export default function App() {
   }
 
   const selected = sections.find((s) => s.id === selectedId) || null;
+
 
   const updateProps = (id, patch) => {
     setSections((prev) =>
@@ -727,6 +797,8 @@ export default function App() {
                 onPointerDown={(e) => startLayerPointerDrag(e, idx)}
                 onClick={() => {
                   setSelectedId(sec.id);
+                  setSelectedCanvasElId(null);
+                  setSelectedCanvasElIds([]);
                   setActiveTypoField(null);
                 }}
                 style={{ touchAction: "none" }}
@@ -763,14 +835,88 @@ export default function App() {
               </div>
             ))}
           </div>
+          {selected?.type === "blank_canvas" && (
+            <div className="mt-4 border-t-2 border-slate-200 pt-3">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-extrabold tracking-wider text-[#2563EB] uppercase">Object Layers</p>
+                <span className="text-[10px] font-bold text-slate-500">
+                  {Array.isArray(selected.props.elements) ? selected.props.elements.length : 0}
+                </span>
+              </div>
+              <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1">
+                {(Array.isArray(selected.props.elements) ? selected.props.elements : []).length === 0 ? (
+                  <p className="text-[11px] text-slate-400">No objects yet. Add text or shapes on the right.</p>
+                ) : (
+                  (selected.props.elements || []).map((el, eIdx) => {
+                    const isObjSel = selectedCanvasElId === el.id || selectedCanvasElIds.includes(el.id);
+                    const label = el.kind === "text" ? (el.text || "Text") : el.kind === "image" ? (el.clippedShapeKind ? `Image (in ${el.clippedShapeKind})` : "Image") : `${(el.kind || "shape").toUpperCase()} Shape`;
+                    return (
+                      <div
+                        key={el.id}
+                        onClick={(e) => { if (e.shiftKey) { const exists = selectedCanvasElIds.includes(el.id); const nextIds = exists ? selectedCanvasElIds.filter((id) => id !== el.id) : [...selectedCanvasElIds, el.id]; setSelectedCanvasElIds(nextIds); setSelectedCanvasElId(exists ? nextIds[nextIds.length - 1] || null : el.id); } else { setSelectedCanvasElIds([el.id]); setSelectedCanvasElId(el.id); } }}
+                        className={`flex cursor-pointer items-center justify-between gap-1 rounded-lg border-2 px-2 py-1.5 text-xs transition ${
+                          isObjSel
+                            ? "border-[#111827] bg-blue-50 font-bold text-[#111827] shadow-[2px_2px_0px_#111827]"
+                            : "border-slate-200 bg-[#F4F5F7] text-slate-700 hover:border-[#111827] hover:bg-white"
+                        }`}
+                      >
+                        <span className="truncate">#{eIdx + 1} {label}</span>
+                        <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            aria-label="Move layer down"
+                            onClick={() => {
+                              if (eIdx === 0) return;
+                              const next = [...selected.props.elements];
+                              [next[eIdx - 1], next[eIdx]] = [next[eIdx], next[eIdx - 1]];
+                              updateProps(selected.id, { elements: next });
+                            }}
+                            className="rounded p-0.5 hover:bg-slate-200"
+                          >
+                            <ArrowUp className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Move layer up"
+                            onClick={() => {
+                              if (eIdx >= selected.props.elements.length - 1) return;
+                              const next = [...selected.props.elements];
+                              [next[eIdx + 1], next[eIdx]] = [next[eIdx], next[eIdx + 1]];
+                              updateProps(selected.id, { elements: next });
+                            }}
+                            className="rounded p-0.5 hover:bg-slate-200"
+                          >
+                            <ArrowDown className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete object"
+                            onClick={() => {
+                              updateProps(selected.id, {
+                                elements: selected.props.elements.filter((item) => item.id !== el.id),
+                              });
+                              if (selectedCanvasElId === el.id) setSelectedCanvasElId(null);
+                            }}
+                            className="rounded p-0.5 text-[#EF4444] hover:bg-red-100"
+                          >
+                            <Trash2 className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
         </aside>
 
-        <main className="flex-1 overflow-y-auto bg-[#F4F5F7] p-6">
+        <main className="flex-1 overflow-y-auto bg-[#F4F5F7] p-6 min-w-0 flex-1">
           <div
             className={`mx-auto overflow-hidden rounded-2xl border-2 border-[#111827] bg-white shadow-[6px_6px_0px_#111827] transition-all duration-300 ${
-              viewport === "mobile" ? "@container w-[390px] max-w-full" : "@container max-w-6xl"
+              viewport === "mobile" ? "@container w-full max-w-full" : "@container w-full max-w-none"
             }`}
-          >
+           data-viewport={viewport}>
             <div className="flex h-9 items-center justify-between border-b-2 border-[#111827] bg-white px-4">
               <div className="flex items-center gap-1.5">
                 <span className="size-2.5 rounded-full bg-[#2563EB]" />
@@ -853,7 +999,7 @@ export default function App() {
                     </button>
                   </div>
                   <StyledSectionWrapper props={sec.props} anchorId={anchorId}>
-                    <Comp {...sec.props} replayKey={replayMap[sec.id] || 0} />
+                    <Comp {...sec.props} replayKey={replayMap[sec.id] || 0} selectedElementId={selectedId === sec.id ? selectedCanvasElId : null} selectedElementIds={selectedId === sec.id ? selectedCanvasElIds : []} onSelectElement={(elId) => { setSelectedId(sec.id); setSelectedCanvasElId(elId); }} onSelectElements={(ids) => { setSelectedId(sec.id); setSelectedCanvasElIds(ids); }} onUpdateProps={(patch) => updateProps(sec.id, patch)} />
                   </StyledSectionWrapper>
                 </div>
               );
@@ -1416,15 +1562,43 @@ export default function App() {
 
                   {selected.props[listKey].map((item, idx) => (
                     <div key={item.id || idx} className="space-y-1.5 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-2.5">
-                      <div className="flex items-center justify-between">
+                                            <div className="flex items-center justify-between">
                         <span className="text-[10px] font-extrabold text-slate-600">#{idx + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() => removeListItem(idx)}
-                          className="text-[11px] font-bold text-[#EF4444] hover:underline"
-                        >
-                          Remove
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="Move item up"
+                            onClick={() => {
+                              if (idx === 0) return;
+                              const next = [...selected.props[listKey]];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              updateProps(selected.id, { [listKey]: next });
+                            }}
+                            className="rounded p-0.5 hover:bg-slate-200"
+                          >
+                            <ArrowUp className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Move item down"
+                            onClick={() => {
+                              if (idx >= selected.props[listKey].length - 1) return;
+                              const next = [...selected.props[listKey]];
+                              [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                              updateProps(selected.id, { [listKey]: next });
+                            }}
+                            className="rounded p-0.5 hover:bg-slate-200"
+                          >
+                            <ArrowDown className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeListItem(idx)}
+                            className="text-[11px] font-bold text-[#EF4444] hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
                       {"tag" in item && (
                         <input
@@ -1461,33 +1635,304 @@ export default function App() {
                           className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-slate-700"
                         />
                       )}
-                      {"image" in item && (
-                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#111827] bg-white px-2 py-1 text-[11px] font-bold text-[#111827] hover:bg-blue-50">
-                          <Upload className="size-3 text-[#2563EB]" />
-                          Swap Image
+                                            {"image" in item && (
+                        <div className="space-y-1.5">
                           <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
+                            type="text"
+                            placeholder="Image URL or upload below"
+                            value={item.image || ""}
                             onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) {
-                                readFileAsDataUrl(f, (dataUrl) => {
-                                  const next = [...selected.props[listKey]];
-                                  next[idx] = { ...item, image: dataUrl };
-                                  updateProps(selected.id, { [listKey]: next });
-                                });
-                              }
+                              const next = [...selected.props[listKey]];
+                              next[idx] = { ...item, image: e.target.value };
+                              updateProps(selected.id, { [listKey]: next });
                             }}
+                            className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-[11px] text-[#111827]"
                           />
-                        </label>
+                          <div className="flex items-center gap-2">
+                            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#111827] bg-white px-2 py-1 text-[11px] font-bold text-[#111827] hover:bg-blue-50">
+                              <Upload className="size-3 text-[#2563EB]" />
+                              Swap Image
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) {
+                                    readFileAsDataUrl(f, (dataUrl) => {
+                                      const next = [...selected.props[listKey]];
+                                      next[idx] = { ...item, image: dataUrl };
+                                      updateProps(selected.id, { [listKey]: next });
+                                    });
+                                  }
+                                }}
+                              />
+                            </label>
+                            {item.image && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = [...selected.props[listKey]];
+                                  next[idx] = { ...item, image: "" };
+                                  updateProps(selected.id, { [listKey]: next });
+                                }}
+                                className="text-[11px] font-bold text-[#EF4444] hover:underline"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
                   ))}
                 </div>
-              )}
+              )}                                          {selected.type === "blank_canvas" && (() => {
+                const els = Array.isArray(selected.props.elements) ? selected.props.elements : [];
+                const activeEl = els.find((item) => item.id === selectedCanvasElId) || null;
+                const addCanvasEl = (kind) => {
+                  const idx = els.length + 1;
+                  const newId = `el_${Date.now()}_${idx}`;
+                  let base;
+                  if (kind === "text") {
+                    base = { id: newId, kind: "text", text: "Editable Text", x: 18, y: 18, width: 280, height: 0, fontSize: 28, textColor: "#111827", fillColor: "transparent", borderColor: "#111827", borderWidth: 0, borderStyle: "none", radius: 8, opacity: 1 };
+                  } else if (kind === "image") {
+                    base = { id: newId, kind: "image", label: `Image ${idx}`, image: "", x: 24, y: 20, width: 220, height: 160, radius: 12, opacity: 1, clippedShapeKind: "" };
+                  } else if (kind === "circle") {
+                    base = { id: newId, kind: "circle", x: 35, y: 25, width: 140, height: 140, fillColor: "#2563EB", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 9999, opacity: 1 };
+                  } else if (kind === "triangle") {
+                    base = { id: newId, kind: "triangle", x: 28, y: 22, width: 150, height: 135, fillColor: "#10B981", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 0, opacity: 1 };
+                  } else if (kind === "diamond") {
+                    base = { id: newId, kind: "diamond", x: 42, y: 24, width: 140, height: 140, fillColor: "#8B5CF6", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 0, opacity: 1 };
+                  } else if (kind === "pill") {
+                    base = { id: newId, kind: "pill", x: 20, y: 35, width: 210, height: 56, fillColor: "#EC4899", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 9999, opacity: 1 };
+                  } else if (kind === "line") {
+                    base = { id: newId, kind: "line", x: 20, y: 50, width: 240, height: 14, fillColor: "#111827", borderColor: "#111827", borderWidth: 0, borderStyle: "none", radius: 9999, opacity: 1 };
+                  } else {
+                    base = { id: newId, kind: "rect", x: 22, y: 22, width: 180, height: 120, fillColor: "#F59E0B", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 14, opacity: 1 };
+                  }
+                  updateProps(selected.id, { elements: [...els, base] });
+                  setSelectedCanvasElIds([newId]);
+                  setSelectedCanvasElId(newId);
+                };
 
-              <div className="space-y-2 border-t-2 border-slate-200 pt-3">
+                const patchEl = (elId, patch) => {
+                  updateProps(selected.id, {
+                    elements: els.map((item) => (item.id === elId ? { ...item, ...patch } : item)),
+                  });
+                };
+
+                const removeEl = (elId) => {
+                  updateProps(selected.id, {
+                    elements: els.filter((item) => item.id !== elId),
+                  });
+                  if (selectedCanvasElId === elId) setSelectedCanvasElId(null);
+                };
+
+                return (
+                  <div className="space-y-3 border-t-2 border-slate-200 pt-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-extrabold text-[#111827] uppercase">Add Canvas Object</p>
+                      <span className="text-[10px] font-bold text-slate-500">{els.length}</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button type="button" onClick={() => addCanvasEl("text")} className="rounded-lg border-2 border-[#111827] bg-[#2563EB] px-2 py-1.5 text-[11px] font-bold text-white shadow-[2px_2px_0px_#111827] hover:bg-blue-700">+ Add Text</button>
+                      <button type="button" onClick={() => addCanvasEl("rect")} className="rounded-lg border-2 border-[#111827] bg-white px-2 py-1.5 text-[11px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827] hover:bg-amber-50">+ Rectangle</button>
+                      <button type="button" onClick={() => addCanvasEl("circle")} className="rounded-lg border-2 border-[#111827] bg-white px-2 py-1.5 text-[11px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827] hover:bg-blue-50">+ Circle</button>
+                      <button type="button" onClick={() => addCanvasEl("triangle")} className="rounded-lg border-2 border-[#111827] bg-white px-2 py-1.5 text-[11px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827] hover:bg-emerald-50">+ Triangle</button>
+                      <button type="button" onClick={() => addCanvasEl("diamond")} className="rounded-lg border-2 border-[#111827] bg-white px-2 py-1.5 text-[11px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827] hover:bg-violet-50">+ Diamond</button>
+                      <button type="button" onClick={() => addCanvasEl("pill")} className="rounded-lg border-2 border-[#111827] bg-white px-2 py-1.5 text-[11px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827] hover:bg-pink-50">+ Pill Shape</button>
+                      <button type="button" onClick={() => addCanvasEl("line")} className="rounded-lg border-2 border-[#111827] bg-white px-2 py-1.5 text-[11px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827] hover:bg-slate-100">+ Accent Bar</button>
+                      <button type="button" onClick={() => addCanvasEl("image")} className="rounded-lg border-2 border-[#111827] bg-white px-2 py-1.5 text-[11px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827] hover:bg-sky-50">+ Image</button>
+                    </div>
+                    {els.filter((item) => selectedCanvasElIds.includes(item.id)).length > 1 ? (() => {
+                      const groupIds = selectedCanvasElIds.filter((id) => els.some((item) => item.id === id));
+                      const patchGroup = (patch) => {
+                        updateProps(selected.id, {
+                          elements: els.map((item) => (groupIds.includes(item.id) ? { ...item, ...patch } : item)),
+                        });
+                      };
+                      const deleteGroup = () => {
+                        updateProps(selected.id, {
+                          elements: els.filter((item) => !groupIds.includes(item.id)),
+                        });
+                        setSelectedCanvasElIds([]);
+                        setSelectedCanvasElId(null);
+                      };
+                      return (
+                        <div className="space-y-2.5 rounded-xl border-2 border-[#2563EB] bg-blue-50/60 p-3">
+                          <div className="flex items-center justify-between border-b border-blue-200 pb-1.5">
+                            <span className="text-[11px] font-extrabold text-[#2563EB] uppercase">Multi-Select ({groupIds.length} Objects)</span>
+                            <button type="button" onClick={deleteGroup} className="text-[11px] font-bold text-[#EF4444] hover:underline">Delete All</button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Fill Color</span>
+                              <input type="color" defaultValue="#2563EB" onChange={(e) => patchGroup({ fillColor: e.target.value })} className="h-7 w-full cursor-pointer rounded border border-[#111827] bg-white" />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Border Color</span>
+                              <input type="color" defaultValue="#111827" onChange={(e) => patchGroup({ borderColor: e.target.value, borderStyle: "solid" })} className="h-7 w-full cursor-pointer rounded border border-[#111827] bg-white" />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Border Style</span>
+                              <select defaultValue="solid" onChange={(e) => patchGroup({ borderStyle: e.target.value })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]">
+                                <option value="solid">Solid Border</option>
+                                <option value="dashed">Dashed Border</option>
+                                <option value="none">No Border</option>
+                              </select>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Border Width</span>
+                              <input type="number" min="0" max="24" defaultValue={2} onChange={(e) => patchGroup({ borderWidth: Math.max(0, Number(e.target.value) || 0) })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]" />
+                            </div>
+                          </div>
+                          <div className="space-y-1">
+                            <span className="text-[10px] font-bold text-slate-600">Transparency (%)</span>
+                            <input type="range" min="0" max="100" defaultValue={100} onChange={(e) => patchGroup({ opacity: Number(e.target.value) / 100 })} className="w-full accent-[#2563EB]" />
+                          </div>
+                          <div className="space-y-1">
+                            <span className="text-[10px] font-bold text-slate-600">Corner Radius (px)</span>
+                            <input type="range" min="0" max="120" defaultValue={14} onChange={(e) => patchGroup({ radius: Number(e.target.value) })} className="w-full accent-[#2563EB]" />
+                          </div>
+                        </div>
+                      );
+                    })() : activeEl ? (() => {
+                      const opPct = Math.round((Number.isFinite(Number(activeEl.opacity)) ? Number(activeEl.opacity) : 1) * 100);
+                      const radVal = Number(activeEl.radius ?? 14);
+                      const bStyle = activeEl.borderStyle || (activeEl.borderColor && activeEl.borderColor !== "transparent" ? "solid" : "none");
+                      return (
+                        <div className="space-y-2.5 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-3">
+                          <div className="flex items-center justify-between border-b border-slate-300 pb-1.5">
+                            <span className="text-[11px] font-extrabold text-[#2563EB] uppercase">Edit {activeEl.kind || "text"} Object</span>
+                            <button type="button" onClick={() => removeEl(activeEl.id)} className="text-[11px] font-bold text-[#EF4444] hover:underline">Delete</button>
+                          </div>
+
+                          {(activeEl.kind || "text") === "text" && (
+                            <>
+                              <div>
+                                <span className="text-[10px] font-bold text-slate-600">Text Content</span>
+                                <textarea rows={2} value={activeEl.text || ""} onChange={(e) => patchEl(activeEl.id, { text: e.target.value })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs font-semibold text-[#111827]" />
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <span className="text-[10px] font-bold text-slate-600">Font Size</span>
+                                  <input type="number" min="12" max="120" value={activeEl.fontSize || 24} onChange={(e) => patchEl(activeEl.id, { fontSize: Number(e.target.value) || 24 })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]" />
+                                </div>
+                                <div>
+                                  <span className="text-[10px] font-bold text-slate-600">Text Color</span>
+                                  <input type="color" value={activeEl.textColor || "#111827"} onChange={(e) => patchEl(activeEl.id, { textColor: e.target.value })} className="h-7 w-full cursor-pointer rounded border border-[#111827] bg-white" />
+                                </div>
+                              </div>
+                            </>
+                          )}                          {(activeEl.kind || "text") === "image" && (
+                            <div className="space-y-2">
+                              {activeEl.image && (
+                                <img src={activeEl.image} alt="Selected canvas image" className="h-24 w-full rounded border border-[#111827] bg-white object-cover" />
+                              )}
+                              <input
+                                type="text"
+                                placeholder="Paste image URL or upload below"
+                                value={activeEl.image || ""}
+                                onChange={(e) => patchEl(activeEl.id, { image: e.target.value })}
+                                className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]"
+                              />
+                              <div className="flex items-center gap-2">
+                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#111827] bg-white px-2 py-1 text-[11px] font-bold text-[#111827] hover:bg-blue-50">
+                                  <Upload className="size-3 text-[#2563EB]" />
+                                  Upload Image
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) readFileAsDataUrl(f, (dataUrl) => patchEl(activeEl.id, { image: dataUrl }));
+                                    }}
+                                  />
+                                </label>
+                                {activeEl.clippedShapeKind && (
+                                  <button
+                                    type="button"
+                                    onClick={() => patchEl(activeEl.id, { clippedShapeKind: "", clippedShapeRadius: undefined })}
+                                    className="text-[11px] font-bold text-[#2563EB] hover:underline"
+                                  >
+                                    Unclip Shape
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-600">
+                              <span>Transparency (Opacity)</span>
+                              <span>{opPct}%</span>
+                            </div>
+                            <input type="range" min="0" max="100" value={opPct} onChange={(e) => patchEl(activeEl.id, { opacity: Number(e.target.value) / 100 })} className="w-full accent-[#2563EB]" />
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-600">
+                              <span>Corner Radius</span>
+                              <span>{radVal >= 9999 ? "Full" : `${radVal}px`}</span>
+                            </div>
+                            <input type="range" min="0" max="120" value={Math.min(120, radVal)} onChange={(e) => patchEl(activeEl.id, { radius: Number(e.target.value) })} className="w-full accent-[#2563EB]" />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Fill Color</span>
+                              <input type="color" value={activeEl.fillColor && activeEl.fillColor !== "transparent" ? activeEl.fillColor : "#2563EB"} onChange={(e) => patchEl(activeEl.id, { fillColor: e.target.value })} className="h-7 w-full cursor-pointer rounded border border-[#111827] bg-white" />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Border Color</span>
+                              <input type="color" value={activeEl.borderColor && activeEl.borderColor !== "transparent" ? activeEl.borderColor : "#111827"} onChange={(e) => patchEl(activeEl.id, { borderColor: e.target.value, borderStyle: bStyle === "none" ? "solid" : bStyle })} className="h-7 w-full cursor-pointer rounded border border-[#111827] bg-white" />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Border Style</span>
+                              <select value={bStyle} onChange={(e) => patchEl(activeEl.id, { borderStyle: e.target.value })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]">
+                                <option value="solid">Solid Border</option>
+                                <option value="dashed">Dashed Border</option>
+                                <option value="none">No Border</option>
+                              </select>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Border Width (px)</span>
+                              <input type="number" min="0" max="24" value={activeEl.borderWidth ?? 2} onChange={(e) => patchEl(activeEl.id, { borderWidth: Math.max(0, Number(e.target.value) || 0), borderStyle: Number(e.target.value) > 0 && bStyle === "none" ? "solid" : bStyle })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]" />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Width (px)</span>
+                              <input type="number" min="24" max="900" value={activeEl.width || 180} onChange={(e) => patchEl(activeEl.id, { width: Number(e.target.value) || 180 })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]" />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-600">Height (px)</span>
+                              <input type="number" min="12" max="700" value={activeEl.height || 120} onChange={(e) => patchEl(activeEl.id, { height: Number(e.target.value) || 120 })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]" />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })() : (
+                      <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-2.5 text-[11px] text-slate-500">
+                        Click any object on the canvas or in Object Layers on the left to edit its colors, border, corners, and transparency.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+<div className="space-y-2 border-t-2 border-slate-200 pt-3">
                 <p className="text-xs font-extrabold text-[#111827] uppercase">Section Background</p>
                 <div className="flex items-center gap-2">
                   <input

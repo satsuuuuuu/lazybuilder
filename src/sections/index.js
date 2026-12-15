@@ -1,4 +1,5 @@
-﻿import { HeroEditorialBeauty, HeroSplitBento, HeroClinicGlass } from "./HeroTemplates";
+import { BlankCanvasSection } from "./BlankCanvasSection";
+import { HeroEditorialBeauty, HeroSplitBento, HeroClinicGlass } from "./HeroTemplates";
 import { NavbarClassic, NavbarCenteredPill, NavbarDarkAction } from "./NavbarTemplates";
 import {
   ContactSplitCard,
@@ -31,6 +32,16 @@ import { FeatureHighlightsSection, ProductShowcaseSection } from "./FeatureShowc
 export const SECTION_CATEGORIES = ["Navbar", "Hero", "Sections", "Carousels", "Footers", "Contacts"];
 
 export const SECTION_REGISTRY = {
+  blank_canvas: {
+    category: "Sections",
+    label: "Blank Canvas",
+    component: BlankCanvasSection,
+    defaultProps: {
+      bgColor: "#ffffff",
+      bgImage: "",
+      elements: [],
+    },
+  },
   navbar_classic: {
     label: "Classic Header Navbar",
     category: "Navbar",
