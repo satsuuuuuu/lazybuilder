@@ -1,3 +1,38 @@
+- Create, open, rename, duplicate, trash, restore, and permanently delete website projects stored locally
+- Apply starter presets (`Acme Industries`, `Wireframe Showcase`, `Blank Canvas`)
+- Toggle between Desktop and Mobile viewport previews
+- Undo edits (`Ctrl+Z` / `Cmd+Z` or toolbar Undo), save locally, and configure Site Admin Options (SHA-256 admin passcode, Vercel project/domain, Web3Forms key/subject, Supabase URL/key/table)
+- Add sections from the Block Library (`Navbar`, `Hero`, `Sections`, `Carousels`, `Footers`, `Contacts`) with single-navbar enforcement per page
+- Reorder sections via drag-and-drop or up/down arrows, edit `#anchor` section IDs, configure button actions (`scroll_section`, `scroll_contact`, `scroll_top`, `mailto`, `tel`, external URL), customize field typography (`Aa`: Google Font, weight, size, color), manage list items (`cards`, `slides`, `items`), set section background colors/images, and toggle GSAP scroll/entrance animations
+- Add a freeform Blank Canvas section from the dedicated `ADD BLANK CANVAS` button
+- Add shapes and objects onto Blank Canvas: Editable Text, Square/Rectangle (`rect`), Circle (`circle`), Triangle (`triangle`), Diamond (`diamond`), Pill Shape (`pill`), Accent Bar (`line`), and Image (`image`)
+- Drag objects to move them anywhere on the canvas and drag 8 Canva-style handles (4 corners + 4 sides) to resize with live `W × H px` dimensions
+- Double-click text objects to edit inline (`Enter` to save, `Shift+Enter` for newline)
+- `Shift + Click` multiple objects on the canvas or in Object Layers to move them as a group, batch-edit shared fill/border/opacity/radius, or delete them together
+- Upload or paste an image URL into an Image object, then drag and drop the image over any shape (`rect`, `circle`, `triangle`, `diamond`, `pill`, `line`) to clip it inside that shape (or click `Unclip Shape` to detach)
+- Press `Backspace` or `Delete` to remove selected Blank Canvas objects
+- Collapse and expand sidebar groups (`templates`, `Block Library`, `Page Layers`, `Object Layers`) independently
+- Export a standalone Vite + React + Tailwind CSS project ZIP containing:
+  - `package.json`
+  - `vite.config.js`
+  - `index.html`
+  - `src/main.jsx`
+  - `src/index.css`
+  - `src/App.jsx`
+  - `src/siteConfig.js`
+  - `src/components/Navbar.jsx`
+  - `src/components/Hero.jsx`
+  - `src/components/Sections.jsx`
+  - `src/components/Carousels.jsx`
+  - `src/components/Footers.jsx`
+  - `src/components/Contacts.jsx`
+  - `src/components/BlankCanvas.jsx`
+  - `src/components/AdminPage.jsx`
+  - `src/utils/supabaseClient.js`
+  - `src/utils/web3forms.js`
+  - `public/logo.png`
+
+---
 # LAzy builder — Capabilities, Controls & Current Updates
 
 ## Capabilities & Controls
