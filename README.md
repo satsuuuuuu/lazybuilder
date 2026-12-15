@@ -1,4 +1,5 @@
 ## Current Capabilities
+- **Full Developable Codebase Export:** Exports a complete, standalone React + Vite + Tailwind CSS project (`src/sections/`, `src/components/`, `src/data/site-config.json`)—not a locked static template—giving you full ownership to customize components, add custom logic, or deploy code-level changes directly in your own editor.
 
 - Create, open, rename, duplicate, trash, restore, and permanently delete website projects stored locally
 - Apply starter presets (`Acme Industries`, `Wireframe Showcase`, `Blank Canvas`)
