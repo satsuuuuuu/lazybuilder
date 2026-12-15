@@ -1,4 +1,13 @@
-﻿import { HeroParallax } from "./HeroParallax";
+﻿import { HeroEditorialBeauty, HeroSplitBento, HeroClinicGlass } from "./HeroTemplates";
+import { NavbarClassic, NavbarCenteredPill, NavbarDarkAction } from "./NavbarTemplates";
+import {
+  ContactSplitCard,
+  ContactInquiryForm,
+  ContactEditorialSplit,
+  ContactTestimonialSplit,
+  ContactBrutalistSplit,
+} from "./ContactTemplates";
+import { HeroParallax } from "./HeroParallax";
 import { HeroSplitSpotlight } from "./HeroSplitSpotlight";
 import { AnimatedCardGrid } from "./AnimatedCardGrid";
 import { ExpandableBars } from "./ExpandableBars";
@@ -14,12 +23,143 @@ import {
   FourColumnCompactGrid,
   HorizontalMediaPairs,
 } from "./WireframeSections";
-import { NamaidoWhySection, NamaidoProductsShowcase } from "./NamaidoSections";
+import { FeatureHighlightsSection, ProductShowcaseSection } from "./FeatureShowcaseSections";
 
-export const SECTION_CATEGORIES = ["Hero", "Sections", "Carousels", "Footers"];
+
+
+
+export const SECTION_CATEGORIES = ["Navbar", "Hero", "Sections", "Carousels", "Footers", "Contacts"];
 
 export const SECTION_REGISTRY = {
-  hero_parallax: {
+  navbar_classic: {
+    label: "Classic Header Navbar",
+    category: "Navbar",
+    component: NavbarClassic,
+    defaultProps: {
+      brandName: "BrandStudio",
+      logoImage: "",
+      ctaText: "Get Started",
+      ctaHref: "#contact",
+      bgColor: "#ffffff",
+      accentColor: "#2563EB",
+      navItems: [
+        { id: "nav_1", label: "Home", href: "#hero" },
+        { id: "nav_2", label: "Services", href: "#services" },
+        { id: "nav_3", label: "About", href: "#about" },
+        { id: "nav_4", label: "Contact", href: "#contact" },
+      ],
+    },
+  },
+  navbar_centered_pill: {
+    label: "Centered Pill Navbar",
+    category: "Navbar",
+    component: NavbarCenteredPill,
+    defaultProps: {
+      brandName: "Atelier",
+      logoImage: "",
+      ctaText: "Book Now",
+      ctaHref: "#contact",
+      bgColor: "#F4F5F7",
+      accentColor: "#111827",
+      navItems: [
+        { id: "nav_1", label: "Home", href: "#hero" },
+        { id: "nav_2", label: "Services", href: "#services" },
+        { id: "nav_3", label: "About", href: "#about" },
+        { id: "nav_4", label: "Contact", href: "#contact" },
+      ],
+    },
+  },
+  navbar_dark_action: {
+    label: "Dark Action Navbar",
+    category: "Navbar",
+    component: NavbarDarkAction,
+    defaultProps: {
+      brandName: "VANGUARD",
+      logoImage: "",
+      ctaText: "Contact Us",
+      ctaHref: "#contact",
+      bgColor: "#111827",
+      accentColor: "#F59E0B",
+      navItems: [
+        { id: "nav_1", label: "Home", href: "#hero" },
+        { id: "nav_2", label: "Services", href: "#services" },
+        { id: "nav_3", label: "About", href: "#about" },
+        { id: "nav_4", label: "Contact", href: "#contact" },
+      ],
+    },
+  },
+  hero_editorial_beauty: {
+    category: "Hero",
+    label: "Editorial Beauty Full-Bleed",
+    component: HeroEditorialBeauty,
+    defaultProps: {
+      promoText: "Get 20% off your first beauty appointment.",
+      promoLinkText: "Book today!",
+      brandName: "Lunessa",
+      bookNowText: "Book now",
+      headlineBefore: "Reveal your",
+      headlineItalic: "beauty",
+      headlineAfter: "with expert care",
+      ctaText: "Join membership",
+      subcopy: "Personalized hair, skin and beauty care in a studio designed around you, day or night.",
+      watermarkText: "Lunessa",
+      heroImage: "",
+      accentColor: "#9a4b2b",
+      bgColor: "#f3ebe2",
+    },
+  },
+  hero_split_bento: {
+    category: "Hero",
+    label: "Split Bento Studio Hero",
+    component: HeroSplitBento,
+    defaultProps: {
+      brandName: "BARISTAN",
+      brandSub: "BARBER SHOP",
+      ratingText: "Rated 4.9/5 by 3,200+ clients",
+      headlineLine1: "SHARP CUTS",
+      headlineLine2: "FOR EVERY",
+      headlineLine3: "GENTLEMAN.",
+      description: "Classic barbering with a modern edge — precision fades, hot-towel shaves and beard sculpting by master barbers who know your style.",
+      primaryCtaText: "Book Appointment",
+      secondaryCtaText: "View Services",
+      hoursBadgeText: "Open today · 9AM – 9PM",
+      stampText: "BOOK",
+      studioImage: "",
+      cardLeftImage: "",
+      cardRightImage: "",
+      bgImage: "",
+      accentColor: "#c81e2b",
+      bgColor: "#f6f0e6",
+    },
+  },
+  hero_clinic_glass: {
+    category: "Hero",
+    label: "Clinic Glass Card Hero",
+    component: HeroClinicGlass,
+    defaultProps: {
+      brandName: "Nacre",
+      primaryCtaText: "Book a visit",
+      headlineBefore: "Skin, restored",
+      headlineAfter: "light.",
+      description: "Medical grade laser treatments for hair removal, pigmentation, scars and skin renewal, delivered by clinicians who take their time.",
+      consultationText: "Book a consultation",
+      treatmentsText: "View treatments",
+      techLabel: "TECHNOLOGY",
+      techTags: "Pico, Diode, Nd:YAG, Fractional",
+      sessionBadge: "NEXT SESSION",
+      sessionStatus: "● Confirmed",
+      sessionTitle: "Pico facial",
+      sessionMeta: "Thursday, 10:30 with Dr. Amelia Hart",
+      sessionProgressText: "Session 3 of 4",
+      statNumber: "12K+",
+      statLabel: "Treatments delivered with a 97% rebook rate",
+      reviewSummary: "★★★★★ 4.9 from 2,300+ reviews",
+      watermarkText: "NACRE",
+      pillImage: "",
+      bgImage: "",
+      bgColor: "#9c624e",
+    },
+  },  hero_parallax: {
     category: "Hero",
     label: "Hero Split Parallax",
     component: HeroParallax,
@@ -189,13 +329,13 @@ export const SECTION_REGISTRY = {
     },
   },
 
-  /* NAMAIDO Signature Sections */
-  namaido_why: {
+  /* acme Signature Sections */
+  feature_highlights: {
     category: "Sections",
-    label: "NAMAIDO: Why Polyurethane?",
-    component: NamaidoWhySection,
+    label: "acme: Why Polyurethane?",
+    component: FeatureHighlightsSection,
     defaultProps: {
-      heading: "Why Polyurethane? Why Namaido?",
+      heading: "Why Polyurethane? Why acme?",
       subheading: "High-performance elastomeric solutions engineered for durability, impact resistance, and precision fit.",
       bgColor: "#0f172a",
       bgImage: "",
@@ -222,10 +362,10 @@ export const SECTION_REGISTRY = {
       animation: { enabled: true, duration: 0.75, stagger: 0.14 },
     },
   },
-  namaido_products: {
+  product_showcase: {
     category: "Sections",
-    label: "NAMAIDO: QUARETHANE® Showcase",
-    component: NamaidoProductsShowcase,
+    label: "acme: QUARETHANE® Showcase",
+    component: ProductShowcaseSection,
     defaultProps: {
       heading: "Products Showcase — QUARETHANE®",
       subheading: "Click any product to inspect technical specs and durometer capabilities.",
@@ -473,4 +613,87 @@ export const SECTION_REGISTRY = {
       animation: { enabled: true, duration: 1.1, stagger: 0.14 },
     },
   },
+  contact_split_card: {
+    category: "Contacts",
+    label: "Split Info Card + Form",
+    component: ContactSplitCard,
+    defaultProps: {
+      panelHeading: "Get in touch",
+      visitTitle: "Visit us",
+      visitSubtitle: "Come say hello at our office HQ.",
+      visitAddress: "67 Wisteria Way Croydon South VIC 3136 AU",
+      chatTitle: "Chat to us",
+      chatSubtitle: "Our friendly team is here to help.",
+      chatEmail: "hello@paysphere.com",
+      callTitle: "Call us",
+      callSubtitle: "Mon-Fri from 8am to 5pm",
+      callPhone: "(+995) 555-55-55-55",
+      socialTitle: "Social media",
+      submitText: "Send Message",
+      bgColor: "#090a0d",
+    },
+  },
+  contact_inquiry_form: {
+    category: "Contacts",
+    label: "Centered Project Inquiry",
+    component: ContactInquiryForm,
+    defaultProps: {
+      headlineLine1: "Love to hear from you,",
+      headlineLine2: "Get in touch",
+      emoji: "👋",
+      submitText: "Just Send",
+      bgColor: "#ffffff",
+    },
+  },
+  contact_editorial_split: {
+    category: "Contacts",
+    label: "Split Form + Editorial Panel",
+    component: ContactEditorialSplit,
+    defaultProps: {
+      brandLabel: "PHYSICA",
+      heading: "Contact us",
+      subtitle: "Get in touch and let us know how we can help",
+      submitText: "Send Message",
+      artworkImage: "",
+      bgColor: "#ffffff",
+      accentColor: "#f0562f",
+    },
+  },
+  contact_testimonial_split: {
+    category: "Contacts",
+    label: "Dark Form + Quote Card",
+    component: ContactTestimonialSplit,
+    defaultProps: {
+      heading: "We're here to help",
+      submitText: "Send message",
+      partnerName: "Arctiq",
+      bgColor: "#060807",
+      accentColor: "#9ee7cf",
+    },
+  },
+  contact_brutalist_split: {
+    category: "Contacts",
+    label: "Editorial Type + Dark Form",
+    component: ContactBrutalistSplit,
+    defaultProps: {
+      headlineLine1: "Let's get",
+      headlineLine2: "in touch",
+      subHeadingLine1: "Don't be afraid to",
+      subHeadingLine2: "say hello with us!",
+      phoneValue: "+(2) 578-365-379",
+      emailValue: "hello@slabs.com",
+      officeAddress: "230 Norman Street New York,\nQC (USA) H8R 1A1",
+      submitText: "Send to us",
+      accentColor: "#d9ff00",
+      formBgColor: "#111111",
+    },
+  },
 };
+
+
+
+
+
+
+
+

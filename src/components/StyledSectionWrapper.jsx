@@ -11,15 +11,19 @@ const FIELD_SELECTORS = {
   ctaText: "a, button",
 };
 
-export function StyledSectionWrapper({ props, children }) {
+export function StyledSectionWrapper({ props, anchorId, children }) {
   const ref = useRef(null);
-  const stylesMap = props.textStyles || {};
+  const stylesMap = props?.textStyles || {};
+  const resolvedId =
+    anchorId ||
+    (typeof props?.sectionId === "string" && props.sectionId.trim()
+      ? props.sectionId.trim().replace(/^#/, "")
+      : undefined);
 
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
 
-    // Reset previous inline overrides
     root.querySelectorAll("[data-lb-styled]").forEach((el) => {
       el.style.fontFamily = "";
       el.style.fontWeight = "";
@@ -28,7 +32,6 @@ export function StyledSectionWrapper({ props, children }) {
       el.removeAttribute("data-lb-styled");
     });
 
-    // Apply per-field typography & color by matching either the field's exact text or primary semantic selector
     Object.entries(stylesMap).forEach(([fieldKey, st]) => {
       if (!st || (!st.fontFamily && !st.fontWeight && !st.fontSize && !st.color)) return;
       const rawVal = typeof props[fieldKey] === "string" ? props[fieldKey].trim() : "";
@@ -58,5 +61,14 @@ export function StyledSectionWrapper({ props, children }) {
     });
   }, [props, stylesMap]);
 
-  return <div ref={ref}>{children}</div>;
+  return (
+    <div
+      ref={ref}
+      id={resolvedId}
+      data-section-anchor={resolvedId}
+      className="scroll-mt-4"
+    >
+      {children}
+    </div>
+  );
 }

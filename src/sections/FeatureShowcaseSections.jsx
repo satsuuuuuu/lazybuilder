@@ -6,8 +6,8 @@ import { X } from "lucide-react";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
-export function NamaidoWhySection({
-  heading = "Why Polyurethane? Why Namaido?",
+export function FeatureHighlightsSection({
+  heading = "Why Polyurethane? Why acme?",
   subheading = "High-performance elastomeric solutions engineered for durability, impact resistance, and precision fit.",
   bgColor = "#0f172a",
   bgImage = "",
@@ -40,7 +40,7 @@ export function NamaidoWhySection({
   useGSAP(
     () => {
       if (!animation?.enabled) return;
-      gsap.from(".lb-namaido-card", {
+      gsap.from(".lb-acme-card", {
         y: 42,
         opacity: 0,
         duration: Number(animation.duration) || 0.75,
@@ -86,7 +86,7 @@ export function NamaidoWhySection({
     >
       <div className="mx-auto max-w-6xl px-6">
         <div className="mx-auto max-w-3xl text-center">
-          <span className="text-xs font-bold tracking-widest text-amber-400 uppercase">NAMAIDO MANUFACTURING</span>
+          <span className="text-xs font-bold tracking-widest text-amber-400 uppercase">Acme Industries</span>
           <h2 className="font-display wrap-break-word mt-2 text-3xl font-extrabold tracking-tight @sm:text-5xl">{heading}</h2>
           <p className="mt-4 text-sm text-slate-300 @sm:text-base">{subheading}</p>
         </div>
@@ -99,7 +99,7 @@ export function NamaidoWhySection({
                 key={card.id}
                 data-nw-id={card.id}
                 onClick={() => setActiveId(isRevealed ? null : card.id)}
-                className="lb-namaido-card group relative flex h-80 cursor-pointer flex-col justify-end overflow-hidden rounded-2xl border border-white/15 bg-slate-900 p-6 shadow-lg"
+                className="lb-acme-card group relative flex h-80 cursor-pointer flex-col justify-end overflow-hidden rounded-2xl border border-white/15 bg-slate-900 p-6 shadow-lg"
               >
                 <img
                   src={card.image}
@@ -126,7 +126,7 @@ export function NamaidoWhySection({
   );
 }
 
-export function NamaidoProductsShowcase({
+export function ProductShowcaseSection({
   heading = "Products Showcase — QUARETHANE®",
   subheading = "Click any product to inspect technical specs and durometer capabilities.",
   bgColor = "#ffffff",
@@ -240,6 +240,8 @@ export function NamaidoProductsShowcase({
     </section>
   );
 }
+
+
 
 
 

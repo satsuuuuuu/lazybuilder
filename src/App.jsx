@@ -2,6 +2,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  GripVertical,
   Check,
   Database,
   Download,
@@ -10,7 +11,7 @@ import {
   Play,
   Plus,
   Smartphone,
-  Trash2,
+  Trash2, Undo2,
   Type,
   Upload,
 } from "lucide-react";
@@ -20,35 +21,45 @@ import { compressImageFile } from "./utils/imageHelpers";
 import { FONT_WEIGHTS, GOOGLE_FONTS } from "./utils/fontCatalog";
 import { StyledSectionWrapper } from "./components/StyledSectionWrapper";
 import { ProjectsMenuPage } from "./components/ProjectsMenuPage";
+import { ConfirmModal } from "./components/ConfirmModal";
+import { SectionImageControls } from "./components/SectionImageControls";
 import { scrollToContact } from "./utils/scrollToContact";
+import {
+  BUTTON_ACTION_OPTIONS,
+  getButtonActionConfig,
+  getSectionAnchorId,
+  isButtonPropKey,
+  slugifySectionId,
+  runConfiguredButtonAction,
+} from "./utils/buttonActions";
 
 const TEMPLATES = {
-  namaido: {
-    name: "NAMAIDO Manufacturing",
+  acme: {
+    name: "Acme Industries",
     sections: [
       {
         id: "n1",
         type: "hero_parallax",
         props: {
           ...SECTION_REGISTRY.hero_parallax.defaultProps,
-          badge: "NAMAIDO MANUFACTURING INC.",
+          badge: "Acme Industries Inc.",
           title: "Precision Polyurethane, Rubber & Metal Fabrication",
           subtitle: "Custom-engineered QUARETHANE components built for demanding industrial operations.",
           ctaText: "Explore QUARETHANE",
         },
       },
-      { id: "n2", type: "namaido_why", props: { ...SECTION_REGISTRY.namaido_why.defaultProps } },
-      { id: "n3", type: "namaido_products", props: { ...SECTION_REGISTRY.namaido_products.defaultProps } },
+      { id: "n2", type: "feature_highlights", props: { ...SECTION_REGISTRY.feature_highlights.defaultProps } },
+      { id: "n3", type: "product_showcase", props: { ...SECTION_REGISTRY.product_showcase.defaultProps } },
       { id: "n4", type: "expandable_bars", props: { ...SECTION_REGISTRY.expandable_bars.defaultProps, heading: "What We Do?" } },
       {
         id: "n5",
         type: "marquee_footer",
         props: {
           ...SECTION_REGISTRY.marquee_footer.defaultProps,
-          brandName: "NAMAIDO MANUFACTURING INC.",
+          brandName: "Acme Industries Inc.",
           tagline: "Custom Polyurethane & Industrial Fabrication",
           marqueeTop: "POLYURETHANE • QUARETHANE • RUBBER MOLDING • METAL FABRICATION •",
-          marqueeBottom: "PRECISION • DURABILITY • INDUSTRIAL SOLUTIONS • NAMAIDO •",
+          marqueeBottom: "PRECISION • DURABILITY • INDUSTRIAL SOLUTIONS • acme •",
         },
       },
     ],
@@ -91,9 +102,9 @@ function readFileAsDataUrl(file, cb) {
 function createInitialProjects() {
   return [
     {
-      id: "proj_namaido_default",
-      name: "NAMAIDO Manufacturing",
-      sections: structuredClone(TEMPLATES.namaido.sections),
+      id: "proj_acme_default",
+      name: "Acme Industries",
+      sections: structuredClone(TEMPLATES.acme.sections),
       updatedAt: Date.now(),
     },
     {
@@ -129,10 +140,10 @@ export default function App() {
   });
 
   const [view, setView] = useState("menu");
-  const [activeProjectId, setActiveProjectId] = useState(() => projects[0]?.id || "proj_namaido_default");
+  const [activeProjectId, setActiveProjectId] = useState(() => projects[0]?.id || "proj_acme_default");
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0] || null;
-  const siteTitle = activeProject?.name || "NAMAIDO Manufacturing";
+  const siteTitle = activeProject?.name || "Acme Industries";
   const sections = activeProject?.sections || [];
 
   const [activeCategory, setActiveCategory] = useState("Sections");
@@ -140,25 +151,45 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(() => sections[0]?.id || null);
   const [replayMap, setReplayMap] = useState({});
   const [activeTypoField, setActiveTypoField] = useState(null);
+  const [draggedLayerIdx, setDraggedLayerIdx] = useState(null);
+  const [dragOverLayerIdx, setDragOverLayerIdx] = useState(null);
+  const [undoStack, setUndoStack] = useState([]);
+  const layerRowRefs = useState(() => ({ current: [] }))[0];
   const [showBackendModal, setShowBackendModal] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
     const handleManualSave = () => {
     if (!activeProject) return;
-    try {
-      const updatedProj = { ...activeProject, updatedAt: Date.now() };
-      const nextProjects = projects.map((p) => (p.id === activeProject.id ? updatedProj : p));
-      setProjects(nextProjects);
-      localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(nextProjects));
-      setSavedFlash(true);
-      setTimeout(() => setSavedFlash(false), 1600);
-    } catch {}
+    setConfirmState({
+      title: "Save Project Changes?",
+      message: `Save "${siteTitle}" and its ${sections.length} section(s) to local storage on this PC?`,
+      confirmLabel: "Save Now",
+      variant: "primary",
+      onConfirm: () => {
+        try {
+          const updatedProj = { ...activeProject, updatedAt: Date.now() };
+          const nextProjects = projects.map((p) => (p.id === activeProject.id ? updatedProj : p));
+          setProjects(nextProjects);
+          localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(nextProjects));
+          setSavedFlash(true);
+          setTimeout(() => setSavedFlash(false), 1600);
+        } catch {}
+        setConfirmState(null);
+      },
+    });
   };
 
   const [cmsOptions, setCmsOptions] = useState({
     passcode: "admin",
     includeAdmin: true,
+    vercelProjectName: "",
+    vercelDomain: "",
+    web3FormsKey: "",
+    web3FormsEmail: "",
+    web3FormsSubject: "",
     supabaseUrl: "",
     supabaseKey: "",
+    supabaseTable: "site_configs",
   });
 
   useEffect(() => {
@@ -173,6 +204,20 @@ export default function App() {
     } catch {}
   }, [trashedProjects]);
 
+  useEffect(() => {
+    const navWithLogo = sections.find(
+      (s) => SECTION_REGISTRY[s.type]?.category === "Navbar" && typeof s.props?.logoImage === "string" && s.props.logoImage.trim()
+    );
+    const activeLogoHref = navWithLogo?.props?.logoImage?.trim() || "/logo.png";
+    let linkEl = document.querySelector('link[rel="icon"]');
+    if (!linkEl) {
+      linkEl = document.createElement("link");
+      linkEl.rel = "icon";
+      document.head.appendChild(linkEl);
+    }
+    linkEl.href = activeLogoHref;
+  }, [sections]);
+
   const setSiteTitle = (newName) => {
     if (!activeProject) return;
     setProjects((prev) =>
@@ -182,16 +227,47 @@ export default function App() {
     );
   };
 
-  const setSections = (updater) => {
+  const setSections = (updater, recordHistory = true) => {
     if (!activeProject) return;
+    const currentSecs = activeProject.sections || [];
+    const nextSections = typeof updater === "function" ? updater(currentSecs) : updater;
+    if (recordHistory && JSON.stringify(currentSecs) !== JSON.stringify(nextSections)) {
+      setUndoStack((prev) => [...prev.slice(-29), structuredClone(currentSecs)]);
+    }
     setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== activeProject.id) return p;
-        const nextSections = typeof updater === "function" ? updater(p.sections || []) : updater;
-        return { ...p, sections: nextSections, updatedAt: Date.now() };
-      })
+      prev.map((p) =>
+        p.id === activeProject.id ? { ...p, sections: nextSections, updatedAt: Date.now() } : p
+      )
     );
   };
+
+  const handleUndo = () => {
+    if (!activeProject || undoStack.length === 0) return;
+    const previousSecs = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setSections(previousSecs, false);
+    setActiveTypoField(null);
+    if (previousSecs.length > 0 && !previousSecs.some((s) => s.id === selectedId)) {
+      setSelectedId(previousSecs[0].id);
+    }
+  };
+
+  useEffect(() => {
+    if (view !== "builder") return;
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        const tag = document.activeElement?.tagName;
+        const isEditable =
+          tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable;
+        if (!isEditable && undoStack.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [view, undoStack, activeProjectId, selectedId]);
 
   const handleOpenProject = (id) => {
     const target = projects.find((p) => p.id === id);
@@ -199,11 +275,12 @@ export default function App() {
     setActiveProjectId(target.id);
     setSelectedId(target.sections?.[0]?.id || null);
     setActiveTypoField(null);
+    setUndoStack([]);
     setView("builder");
   };
 
   const handleCreateProject = (name, presetKey) => {
-    const preset = TEMPLATES[presetKey] || TEMPLATES.namaido;
+    const preset = TEMPLATES[presetKey] || TEMPLATES.acme;
     const clonedSections = structuredClone(preset.sections);
     const created = {
       id: `proj_${Date.now()}`,
@@ -302,9 +379,22 @@ export default function App() {
     });
   };
 
+  const isNavbarSectionType = (secType) => {
+    const entry = SECTION_REGISTRY?.[secType];
+    return entry?.category === "Navbar" || String(secType || "").startsWith("navbar_");
+  };
+
+  const hasNavbar = sections.some((s) => isNavbarSectionType(s.type));
+
   const addSection = (type) => {
     const def = SECTION_REGISTRY[type];
     if (!def) return;
+    if (
+      isNavbarSectionType(type) &&
+      sections.some((s) => isNavbarSectionType(s.type))
+    ) {
+      return;
+    }
     const newId = `sec_${Date.now()}`;
     setSections((prev) => [...prev, { id: newId, type, props: structuredClone(def.defaultProps) }]);
     setSelectedId(newId);
@@ -318,10 +408,100 @@ export default function App() {
     [copy[idx], copy[target]] = [copy[target], copy[idx]];
     setSections(copy);
   };
+  const reorderSections = (fromIdx, toIdx) => {
+    if (fromIdx === null || toIdx === null || fromIdx === toIdx) return;
+    if (fromIdx < 0 || fromIdx >= sections.length || toIdx < 0 || toIdx >= sections.length) return;
+    const copy = [...sections];
+    const [moved] = copy.splice(fromIdx, 1);
+    copy.splice(toIdx, 0, moved);
+    setSections(copy);
+  };
+
+  const startLayerPointerDrag = (e, startIdx) => {
+    if (e.button !== 0) return;
+    if (e.target.closest("button")) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const sourceIdx = startIdx;
+    let isDragging = false;
+    let hoverIdx = startIdx;
+
+    const findTargetIndex = (clientY) => {
+      const els = (layerRowRefs.current || []).filter(Boolean);
+      if (els.length === 0) return sourceIdx;
+      for (let i = 0; i < els.length; i++) {
+        const rect = els[i].getBoundingClientRect();
+        if (clientY <= rect.bottom) {
+          return i;
+        }
+      }
+      return els.length - 1;
+    };
+
+    const cleanupDrag = () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    };
+
+    const handlePointerMove = (moveEvt) => {
+      if (moveEvt.buttons === 0) {
+        if (isDragging && hoverIdx !== sourceIdx) {
+          reorderSections(sourceIdx, hoverIdx);
+        }
+        cleanupDrag();
+        setDraggedLayerIdx(null);
+        setDragOverLayerIdx(null);
+        return;
+      }
+
+      const dx = moveEvt.clientX - startX;
+      const dy = moveEvt.clientY - startY;
+      if (!isDragging && Math.hypot(dx, dy) > 4) {
+        isDragging = true;
+        hoverIdx = sourceIdx;
+        setDraggedLayerIdx(sourceIdx);
+        setDragOverLayerIdx(sourceIdx);
+        document.body.style.userSelect = "none";
+        document.body.style.cursor = "grabbing";
+      }
+      if (!isDragging) return;
+
+      const target = findTargetIndex(moveEvt.clientY);
+      hoverIdx = target;
+      setDragOverLayerIdx(target);
+    };
+
+    const handlePointerUp = () => {
+      if (isDragging && hoverIdx !== null && hoverIdx !== sourceIdx) {
+        reorderSections(sourceIdx, hoverIdx);
+      }
+      cleanupDrag();
+      setDraggedLayerIdx(null);
+      setDragOverLayerIdx(null);
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+  };
 
   const deleteSection = (id) => {
-    setSections((prev) => prev.filter((s) => s.id !== id));
-    if (selectedId === id) setSelectedId(null);
+    const targetSec = sections.find((s) => s.id === id);
+    const label = SECTION_REGISTRY[targetSec?.type]?.label || targetSec?.type || "this section";
+    setConfirmState({
+      title: "Delete Section?",
+      message: `Remove "${label}" from "${siteTitle}"?`,
+      confirmLabel: "Delete Section",
+      variant: "trash",
+      onConfirm: () => {
+        setSections((prev) => prev.filter((s) => s.id !== id));
+        if (selectedId === id) setSelectedId(null);
+        setConfirmState(null);
+      },
+    });
   };
 
   const categoryBlocks = Object.entries(SECTION_REGISTRY).filter(
@@ -412,7 +592,7 @@ export default function App() {
             <option value="" disabled>
               Apply Preset...
             </option>
-            <option value="namaido">Preset: NAMAIDO</option>
+            <option value="acme">Preset: acme</option>
             <option value="industrial">Preset: All 6 Wireframes</option>
             <option value="blank">Preset: Blank Canvas</option>
           </select>
@@ -444,6 +624,16 @@ export default function App() {
         <div className="flex items-center gap-2.5">
                     <button
             type="button"
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            title={undoStack.length > 0 ? `Undo (${undoStack.length} step${undoStack.length > 1 ? "s" : ""}) - Ctrl+Z` : "Nothing to undo"}
+            className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#111827] bg-white px-3 py-1.5 text-xs font-bold text-[#111827] shadow-[2px_2px_0px_#111827] transition hover:-translate-y-0.5 hover:bg-amber-50 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
+          >
+            <Undo2 className="size-3.5 text-[#111827]" />
+            Undo{undoStack.length > 0 ? ` (${undoStack.length})` : ""}
+          </button>
+          <button
+            type="button"
             onClick={handleManualSave}
             className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#111827] bg-white px-3.5 py-1.5 text-xs font-bold text-[#111827] shadow-[2px_2px_0px_#111827] transition hover:-translate-y-0.5 hover:bg-emerald-50 active:translate-y-0"
           >
@@ -471,7 +661,17 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-72 shrink-0 flex-col border-r-2 border-[#111827] bg-white p-4">
-          <p className="text-[11px] font-extrabold tracking-wider text-slate-500 uppercase">Block Library</p>
+                    <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-extrabold tracking-wider text-slate-500 uppercase">Block Library</p>
+            <button
+              type="button"
+              onClick={() => addSection(SECTION_REGISTRY.navbar_classic ? "navbar_classic" : Object.keys(SECTION_REGISTRY)[0])}
+              className="inline-flex items-center gap-1 rounded-lg border-2 border-[#111827] bg-[#2563EB] px-2 py-1 text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#111827] hover:bg-blue-700"
+            >
+              <Plus className="size-3" />
+              Navigation Bar
+            </button>
+          </div>
 
           <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-1">
             {SECTION_CATEGORIES.map((cat) => (
@@ -491,17 +691,29 @@ export default function App() {
           </div>
 
           <div className="mt-3 max-h-60 space-y-1.5 overflow-y-auto pr-1">
-            {categoryBlocks.map(([type, def]) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => addSection(type)}
-                className="flex w-full items-center justify-between rounded-xl border-2 border-[#111827] bg-white px-3 py-2 text-left text-xs font-bold text-[#111827] shadow-[2px_2px_0px_#111827] transition hover:-translate-y-0.5 hover:bg-blue-50"
-              >
-                <span className="truncate">{def.label}</span>
-                <Plus className="size-3.5 shrink-0 text-[#2563EB]" />
-              </button>
-            ))}
+            {categoryBlocks.map(([type, def]) => {
+              const isNavItem = def.category === "Navbar" || String(type || "").startsWith("navbar_");
+              const blocked = isNavItem && hasNavbar;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={blocked}
+                  title={blocked ? "Only one navbar is allowed per page" : def.label}
+                  onClick={() => addSection(type)}
+                  className={`flex w-full items-center justify-between rounded-xl border-2 border-[#111827] px-3 py-2 text-left text-xs font-bold transition ${
+                    blocked
+                      ? "cursor-not-allowed bg-slate-100 text-slate-400 opacity-70"
+                      : "bg-white text-[#111827] shadow-[2px_2px_0px_#111827] hover:-translate-y-0.5 hover:bg-blue-50"
+                  }`}
+                >
+                  <span className="truncate">
+                    {blocked ? `${def.label} (Already Added)` : def.label}
+                  </span>
+                  {!blocked && <Plus className="size-3.5 shrink-0 text-[#2563EB]" />}
+                </button>
+              );
+            })}
           </div>
 
           <p className="mt-5 text-[11px] font-extrabold tracking-wider text-slate-500 uppercase">Page Layers</p>
@@ -509,21 +721,35 @@ export default function App() {
             {sections.map((sec, idx) => (
               <div
                 key={sec.id}
+                ref={(el) => {
+                  layerRowRefs.current[idx] = el;
+                }}
+                onPointerDown={(e) => startLayerPointerDrag(e, idx)}
                 onClick={() => {
                   setSelectedId(sec.id);
                   setActiveTypoField(null);
                 }}
-                className={`flex cursor-pointer items-center justify-between rounded-xl border-2 px-2.5 py-2 text-xs transition ${
+                style={{ touchAction: "none" }}
+                className={`flex cursor-grab select-none items-center justify-between gap-1.5 rounded-xl border-2 px-2 py-2 text-xs transition active:cursor-grabbing ${
+                  dragOverLayerIdx === idx && draggedLayerIdx !== null && draggedLayerIdx !== idx
+                    ? "border-[#2563EB] ring-2 ring-[#2563EB]"
+                    : ""
+                } ${
+                  draggedLayerIdx === idx ? "opacity-75 shadow-[3px_3px_0px_#2563EB]" : "opacity-100"
+                } ${
                   selectedId === sec.id
                     ? "border-[#111827] bg-[#F59E0B]/20 font-bold text-[#111827] shadow-[2px_2px_0px_#111827]"
                     : "border-slate-200 bg-[#F4F5F7] text-slate-700 hover:border-[#111827] hover:bg-white"
                 }`}
               >
-                <div className="min-w-0">
-                  <span className="block truncate font-bold">{SECTION_REGISTRY[sec.type]?.label || sec.type}</span>
-                  <span className="text-[10px] font-semibold text-slate-500 uppercase">{SECTION_REGISTRY[sec.type]?.category}</span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <GripVertical className="size-3.5 shrink-0 text-slate-400" />
+                  <div className="min-w-0">
+                    <span className="block truncate font-bold">{SECTION_REGISTRY[sec.type]?.label || sec.type}</span>
+                    <span className="text-[10px] font-semibold text-slate-500 uppercase">{SECTION_REGISTRY[sec.type]?.category}</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-0.5" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
                   <button type="button" aria-label="Move up" onClick={() => moveSection(idx, -1)} className="rounded p-1 hover:bg-slate-200">
                     <ArrowUp className="size-3" />
                   </button>
@@ -557,17 +783,57 @@ export default function App() {
               <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">{viewport}</span>
             </div>
 
-            {sections.map((sec) => {
+            {sections.map((sec, secIdx) => {
               const Comp = SECTION_REGISTRY[sec.type]?.component;
               if (!Comp) return null;
               const isSelected = selectedId === sec.id;
+              const anchorId = getSectionAnchorId(sec, secIdx);
               return (
                 <div
                   key={sec.id}
+                  id={anchorId}
+                  data-section-anchor={anchorId}
+                  data-lb-section-id={sec.id}
                   onClick={(e) => {
-                    const anchor = e.target.closest?.('a[href^="#"]');
-                    if (anchor) {
-                      scrollToContact(e, anchor.getAttribute("href"));
+                    const clickable = e.target.closest?.('a, button[type="button"], button:not([type="submit"])');
+                    if (clickable && !clickable.closest("[data-lb-builder-ui]")) {
+                      const labelText = (clickable.textContent || "").trim().toLowerCase();
+                      const matchedBtnKey = Object.entries(sec.props || {}).find(
+                        ([k, v]) => isButtonPropKey(k) && typeof v === "string" && v.trim() && labelText.includes(v.trim().toLowerCase())
+                      )?.[0];
+                      if (matchedBtnKey) {
+                        runConfiguredButtonAction(e, sec.props, matchedBtnKey, sections);
+                      } else {
+                        const anchor = e.target.closest?.('a[href^="#"]');
+                        if (anchor) {
+                          const rawHref = (anchor.getAttribute("href") || "").trim();
+                          const cleanId = rawHref.replace(/^#/, "");
+                          if (cleanId === "top") {
+                            e.preventDefault();
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          } else if (cleanId) {
+                            const matchedSec = sections.find(
+                              (s, i) =>
+                                getSectionAnchorId(s, i) === cleanId ||
+                                s.id === cleanId ||
+                                s.type === cleanId
+                            );
+                            const targetEl =
+                              document.getElementById(cleanId) ||
+                              document.querySelector(`[data-section-anchor="${cleanId}"]`) ||
+                              document.querySelector(`[data-lb-section-id="${cleanId}"]`) ||
+                              (matchedSec
+                                ? document.querySelector(`[data-lb-section-id="${cleanId}"]`)
+                                : null);
+                            if (targetEl) {
+                              e.preventDefault();
+                              targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+                            } else {
+                              scrollToContact(e, rawHref);
+                            }
+                          }
+                        }
+                      }
                     }
                     setSelectedId(sec.id);
                   }}
@@ -586,7 +852,7 @@ export default function App() {
                       Replay
                     </button>
                   </div>
-                  <StyledSectionWrapper props={sec.props}>
+                  <StyledSectionWrapper props={sec.props} anchorId={anchorId}>
                     <Comp {...sec.props} replayKey={replayMap[sec.id] || 0} />
                   </StyledSectionWrapper>
                 </div>
@@ -607,8 +873,34 @@ export default function App() {
                 </span>
               </div>
 
+              <div className="space-y-1 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold tracking-wider text-[#111827] uppercase">
+                    Section ID (#anchor)
+                  </label>
+                  <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#2563EB]">
+                    #{getSectionAnchorId(selected, sections.findIndex((s) => s.id === selected.id))}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={
+                    typeof selected.props.sectionId === "string"
+                      ? selected.props.sectionId
+                      : getSectionAnchorId(selected, sections.findIndex((s) => s.id === selected.id))
+                  }
+                  onChange={(e) =>
+                    updateProps(selected.id, { sectionId: slugifySectionId(e.target.value, "") })
+                  }
+                  placeholder="e.g. hero, services, contact"
+                  className="w-full rounded-lg border-2 border-[#111827] bg-white px-2.5 py-1 font-mono text-xs font-semibold text-[#111827]"
+                />
+              </div>
+
+              <SectionImageControls section={selected} onUpdateProps={updateProps} />
+
               {Object.entries(selected.props).map(([key, val]) => {
-                if (typeof val !== "string" || HIDDEN_STRING_KEYS.has(key)) return null;
+                if (typeof val !== "string" || HIDDEN_STRING_KEYS.has(key) || key === "logoImage") return null;
                 const isImg = key.toLowerCase().includes("image");
                 const fieldStyle = (selected.props.textStyles || {})[key] || {};
                 const hasCustomStyle = Boolean(
@@ -693,6 +985,82 @@ export default function App() {
                           className="w-full rounded-lg border-2 border-[#111827] bg-[#F4F5F7] px-2.5 py-1.5 text-xs text-[#111827] focus:bg-white focus:outline-none"
                         />
 
+                        {isButtonPropKey(key) && (() => {
+                          const btnCfg = getButtonActionConfig(selected.props, key);
+                          const updateBtnCfg = (patch) => {
+                            const prevMap = selected.props.buttonActions && typeof selected.props.buttonActions === "object"
+                              ? selected.props.buttonActions
+                              : {};
+                            updateProps(selected.id, {
+                              buttonActions: {
+                                ...prevMap,
+                                [key]: { ...btnCfg, ...patch },
+                              },
+                            });
+                          };
+                          return (
+                            <div className="mt-1.5 space-y-1.5 rounded-lg border border-slate-300 bg-slate-50 p-2">
+                              <label className="block text-[10px] font-extrabold tracking-wider text-slate-600 uppercase">
+                                Button Function
+                              </label>
+                              <select
+                                value={btnCfg.action}
+                                onChange={(e) => {
+                                  const nextAction = e.target.value;
+                                  const nextTarget =
+                                    nextAction === "scroll_contact"
+                                      ? "#contact"
+                                      : nextAction === "scroll_top"
+                                      ? "#top"
+                                      : btnCfg.target;
+                                  updateBtnCfg({ action: nextAction, target: nextTarget });
+                                }}
+                                className="w-full rounded-lg border border-[#111827] bg-white px-2 py-1 text-xs font-semibold text-[#111827]"
+                              >
+                                {BUTTON_ACTION_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                              {btnCfg.action === "scroll_section" ? (
+                                <select
+                                  value={btnCfg.target}
+                                  onChange={(e) => updateBtnCfg({ target: e.target.value })}
+                                  className="w-full rounded-lg border border-[#111827] bg-white px-2 py-1 text-xs font-semibold text-[#111827]"
+                                >
+                                  <option value="">Select target section...</option>
+                                  {sections.map((targetSec, tIdx) => {
+                                    const anchor = getSectionAnchorId(targetSec, tIdx);
+                                    const label = SECTION_REGISTRY[targetSec.type]?.label || targetSec.type;
+                                    return (
+                                      <option key={targetSec.id} value={`#${anchor}`}>
+                                        {label} (#{anchor})
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              ) : (
+                                btnCfg.action !== "scroll_top" && (
+                                  <input
+                                    type="text"
+                                    value={btnCfg.target}
+                                    onChange={(e) => updateBtnCfg({ target: e.target.value })}
+                                    placeholder={
+                                      btnCfg.action === "mailto"
+                                        ? "hello@example.com"
+                                        : btnCfg.action === "tel"
+                                        ? "+639000000000"
+                                        : "https://example.com or #contact"
+                                    }
+                                    className="w-full rounded-lg border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]"
+                                  />
+                                )
+                              )}
+                            </div>
+                          );
+                        })()}
+
                         {isOpen && (
                           <div className="space-y-2.5 rounded-xl border-2 border-[#111827] bg-[#1E1E1E] p-3 text-white shadow-[3px_3px_0px_#111827]">
                             <div className="flex items-center justify-between">
@@ -775,6 +1143,201 @@ export default function App() {
                   </div>
                 );
               })}
+
+                                                        {SECTION_REGISTRY[selected.type]?.category === "Navbar" && (
+                <div className="space-y-2 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold tracking-wider text-[#111827] uppercase">
+                      Navbar & Tab Logo
+                    </span>
+                    {selected.props.logoImage && (
+                      <button
+                        type="button"
+                        onClick={() => updateProps(selected.id, { logoImage: "" })}
+                        className="text-[10px] font-bold text-[#EF4444] hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {selected.props.logoImage && (
+                    <img
+                      src={selected.props.logoImage}
+                      alt="Navbar logo preview"
+                      className="h-12 w-full rounded-lg border border-slate-300 bg-white object-contain p-1"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    placeholder="Logo URL or upload below"
+                    value={selected.props.logoImage || ""}
+                    onChange={(e) => updateProps(selected.id, { logoImage: e.target.value })}
+                    className="w-full rounded-lg border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]"
+                  />
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border-2 border-[#111827] bg-white px-2.5 py-1 text-[11px] font-bold text-[#111827] shadow-[1px_1px_0px_#111827] hover:bg-blue-50">
+                    <Upload className="size-3 text-[#2563EB]" />
+                    Upload Logo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          readFileAsDataUrl(file, (dataUrl) =>
+                            updateProps(selected.id, { logoImage: dataUrl })
+                          );
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+
+                            {typeof selected.props.inHeroNav === "boolean" && (
+                <label className="flex items-center justify-between rounded-xl border-2 border-[#111827] bg-[#F4F5F7] px-3 py-2 text-xs font-bold text-[#111827]">
+                  <span>Built-in Hero Nav Bar</span>
+                  <input
+                    type="checkbox"
+                    checked={selected.props.inHeroNav !== false}
+                    onChange={(e) => updateProps(selected.id, { inHeroNav: e.target.checked })}
+                  />
+                </label>
+              )}
+
+              {typeof selected.props.stickyNav === "boolean" && (
+                <label className="flex items-center justify-between rounded-xl border-2 border-[#111827] bg-[#F4F5F7] px-3 py-2 text-xs font-bold text-[#111827]">
+                  <span>Follow on Scroll (Sticky)</span>
+                  <input
+                    type="checkbox"
+                    checked={selected.props.stickyNav !== false}
+                    onChange={(e) => updateProps(selected.id, { stickyNav: e.target.checked })}
+                  />
+                </label>
+              )}
+
+              {Array.isArray(selected.props.navItems) && (
+                <div className="space-y-2.5 border-t-2 border-slate-200 pt-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-extrabold text-[#111827] uppercase">Navigation Links</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = selected.props.navItems || [];
+                        updateProps(selected.id, {
+                          navItems: [
+                            ...cur,
+                            { id: `nav_${Date.now()}`, label: `Link ${cur.length + 1}`, href: "#contact" },
+                          ],
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border-2 border-[#111827] bg-[#2563EB] px-2.5 py-1 text-[11px] font-bold text-white shadow-[2px_2px_0px_#111827] hover:bg-blue-700"
+                    >
+                      <Plus className="size-3" />
+                      Add Link
+                    </button>
+                  </div>
+
+                  {selected.props.navItems.map((navItem, nIdx) => (
+                    <div
+                      key={navItem.id || nIdx}
+                      className="space-y-1.5 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-extrabold text-slate-600">Nav #{nIdx + 1}</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="Move link up"
+                            onClick={() => {
+                              if (nIdx === 0) return;
+                              const next = [...selected.props.navItems];
+                              [next[nIdx - 1], next[nIdx]] = [next[nIdx], next[nIdx - 1]];
+                              updateProps(selected.id, { navItems: next });
+                            }}
+                            className="rounded p-0.5 hover:bg-slate-200"
+                          >
+                            <ArrowUp className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Move link down"
+                            onClick={() => {
+                              if (nIdx >= selected.props.navItems.length - 1) return;
+                              const next = [...selected.props.navItems];
+                              [next[nIdx + 1], next[nIdx]] = [next[nIdx], next[nIdx + 1]];
+                              updateProps(selected.id, { navItems: next });
+                            }}
+                            className="rounded p-0.5 hover:bg-slate-200"
+                          >
+                            <ArrowDown className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = selected.props.navItems.filter((_, i) => i !== nIdx);
+                              updateProps(selected.id, { navItems: next });
+                            }}
+                            className="text-[11px] font-bold text-[#EF4444] hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={navItem.label || ""}
+                        placeholder="Link text (e.g. Pricing)"
+                        onChange={(e) => {
+                          const next = [...selected.props.navItems];
+                          next[nIdx] = { ...navItem, label: e.target.value };
+                          updateProps(selected.id, { navItems: next });
+                        }}
+                        className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs font-semibold text-[#111827]"
+                      />
+
+                      <select
+                        value={navItem.href || ""}
+                        onChange={(e) => {
+                          const next = [...selected.props.navItems];
+                          next[nIdx] = { ...navItem, href: e.target.value };
+                          updateProps(selected.id, { navItems: next });
+                        }}
+                        className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs font-medium text-[#111827]"
+                      >
+                        <option value="#top">Top of Page (#top)</option>
+                        <option value="#contact">Contact Section (#contact)</option>
+                        {sections.map((targetSec, tIdx) => {
+                          const anchor = getSectionAnchorId(targetSec, tIdx);
+                          const label = SECTION_REGISTRY[targetSec.type]?.label || targetSec.type;
+                          return (
+                            <option key={targetSec.id} value={`#${anchor}`}>
+                              {label} (#{anchor})
+                            </option>
+                          );
+                        })}
+                        {navItem.href &&
+                          !navItem.href.startsWith("#") && (
+                            <option value={navItem.href}>{navItem.href}</option>
+                          )}
+                      </select>
+
+                      <input
+                        type="text"
+                        value={navItem.href || ""}
+                        placeholder="#section-id or https://..."
+                        onChange={(e) => {
+                          const next = [...selected.props.navItems];
+                          next[nIdx] = { ...navItem, href: e.target.value };
+                          updateProps(selected.id, { navItems: next });
+                        }}
+                        className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-[11px] text-slate-700"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {Array.isArray(selected.props.stats) && (
                 <div className="space-y-3 border-t-2 border-slate-200 pt-3">
@@ -1029,22 +1592,16 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border-2 border-[#111827] bg-white p-6 text-[#111827] shadow-[6px_6px_0px_#111827]"
+            className="max-h-[88vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border-2 border-[#111827] bg-white p-6 text-[#111827] shadow-[6px_6px_0px_#111827]"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-extrabold">Exported Site Admin Options</h3>
+              <h3 className="font-display text-lg font-extrabold">Exported Site, Vercel, Web3Forms & DB Settings</h3>
               <div className="flex gap-1">
                 <span className="size-2.5 rounded-full bg-[#2563EB]" />
                 <span className="size-2.5 rounded-full bg-[#F59E0B]" />
                 <span className="size-2.5 rounded-full bg-[#EF4444]" />
               </div>
             </div>
-            <p className="text-xs leading-relaxed text-slate-600">
-              When enabled, the produced site includes an optional admin drawer at{" "}
-              <code className="rounded border border-slate-300 bg-[#F4F5F7] px-1.5 py-0.5 font-bold text-[#2563EB]">#admin</code> or{" "}
-              <code className="rounded border border-slate-300 bg-[#F4F5F7] px-1.5 py-0.5 font-bold text-[#2563EB]">Ctrl+Shift+E</code>{" "}
-              to edit text, change images, and add new images.
-            </p>
 
             <label className="flex items-center gap-2 rounded-lg border-2 border-[#111827] bg-[#F4F5F7] px-3 py-2 text-xs font-bold text-[#111827]">
               <input
@@ -1052,7 +1609,7 @@ export default function App() {
                 checked={cmsOptions.includeAdmin !== false}
                 onChange={(e) => setCmsOptions({ ...cmsOptions, includeAdmin: e.target.checked })}
               />
-              Include Optional Admin Page in Produced Site
+              Include Optional Admin Page (#admin / Ctrl+Shift+E) in Exported ZIP
             </label>
 
             <div className="space-y-1">
@@ -1064,27 +1621,69 @@ export default function App() {
                 className="w-full rounded-lg border-2 border-[#111827] bg-[#F4F5F7] px-3 py-1.5 text-xs font-semibold text-[#111827]"
               />
             </div>
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-slate-700">Optional Supabase Project URL</label>
+
+            <div className="space-y-2 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-3">
+              <p className="text-[11px] font-extrabold tracking-wider text-[#111827] uppercase">Vercel Connection</p>
               <input
                 type="text"
-                placeholder="https://xyzcompany.supabase.co"
-                value={cmsOptions.supabaseUrl}
+                placeholder="Vercel Project Name (e.g. acme-web)"
+                value={cmsOptions.vercelProjectName || ""}
+                onChange={(e) => setCmsOptions({ ...cmsOptions, vercelProjectName: e.target.value })}
+                className="w-full rounded-lg border-2 border-[#111827] bg-white px-3 py-1.5 text-xs text-[#111827]"
+              />
+              <input
+                type="text"
+                placeholder="Custom Domain (e.g. acme.aretian.dpdns.org)"
+                value={cmsOptions.vercelDomain || ""}
+                onChange={(e) => setCmsOptions({ ...cmsOptions, vercelDomain: e.target.value })}
+                className="w-full rounded-lg border-2 border-[#111827] bg-white px-3 py-1.5 text-xs text-[#111827]"
+              />
+            </div>
+
+            <div className="space-y-2 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-3">
+              <p className="text-[11px] font-extrabold tracking-wider text-[#111827] uppercase">Web3Forms Contact Settings</p>
+              <input
+                type="text"
+                placeholder="Web3Forms Access Key"
+                value={cmsOptions.web3FormsKey || ""}
+                onChange={(e) => setCmsOptions({ ...cmsOptions, web3FormsKey: e.target.value })}
+                className="w-full rounded-lg border-2 border-[#111827] bg-white px-3 py-1.5 text-xs text-[#111827]"
+              />
+              <input
+                type="text"
+                placeholder="Default Subject Line"
+                value={cmsOptions.web3FormsSubject || ""}
+                onChange={(e) => setCmsOptions({ ...cmsOptions, web3FormsSubject: e.target.value })}
+                className="w-full rounded-lg border-2 border-[#111827] bg-white px-3 py-1.5 text-xs text-[#111827]"
+              />
+            </div>
+
+            <div className="space-y-2 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-3">
+              <p className="text-[11px] font-extrabold tracking-wider text-[#111827] uppercase">Database (Supabase)</p>
+              <input
+                type="text"
+                placeholder="Supabase Project URL (https://xyz.supabase.co)"
+                value={cmsOptions.supabaseUrl || ""}
                 onChange={(e) => setCmsOptions({ ...cmsOptions, supabaseUrl: e.target.value })}
-                className="w-full rounded-lg border-2 border-[#111827] bg-[#F4F5F7] px-3 py-1.5 text-xs text-[#111827]"
+                className="w-full rounded-lg border-2 border-[#111827] bg-white px-3 py-1.5 text-xs text-[#111827]"
               />
-            </div>
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-slate-700">Optional Supabase Anon Key</label>
               <input
                 type="text"
-                placeholder="eyJhbGciOi..."
-                value={cmsOptions.supabaseKey}
+                placeholder="Supabase Anon Key"
+                value={cmsOptions.supabaseKey || ""}
                 onChange={(e) => setCmsOptions({ ...cmsOptions, supabaseKey: e.target.value })}
-                className="w-full rounded-lg border-2 border-[#111827] bg-[#F4F5F7] px-3 py-1.5 text-xs text-[#111827]"
+                className="w-full rounded-lg border-2 border-[#111827] bg-white px-3 py-1.5 text-xs text-[#111827]"
+              />
+              <input
+                type="text"
+                placeholder="Table Name (default: site_configs)"
+                value={cmsOptions.supabaseTable || "site_configs"}
+                onChange={(e) => setCmsOptions({ ...cmsOptions, supabaseTable: e.target.value })}
+                className="w-full rounded-lg border-2 border-[#111827] bg-white px-3 py-1.5 text-xs text-[#111827]"
               />
             </div>
-            <div className="flex justify-end pt-2">
+
+            <div className="flex justify-end pt-1">
               <button
                 type="button"
                 onClick={() => setShowBackendModal(false)}
@@ -1096,7 +1695,39 @@ export default function App() {
           </div>
         </div>
       )}
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

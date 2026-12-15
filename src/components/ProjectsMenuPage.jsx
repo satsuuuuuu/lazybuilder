@@ -67,7 +67,7 @@ export function ProjectsMenuPage({
   const [tab, setTab] = useState("active");
   const [search, setSearch] = useState("");
   const [newName, setNewName] = useState("");
-  const [newPreset, setNewPreset] = useState("namaido");
+  const [newPreset, setNewPreset] = useState("acme");
   const [editingId, setEditingId] = useState(null);
   const [editingTitle, setEditingTitle] = useState("");
 
@@ -165,7 +165,7 @@ export function ProjectsMenuPage({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <input
               type="text"
-              placeholder="Project name (e.g. NAMAIDO Landing, Salon Promo)..."
+              placeholder="Project name (e.g. acme Landing, Salon Promo)..."
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               className="rounded-xl border-2 border-[#111827] bg-[#F4F5F7] px-3.5 py-2 text-xs font-semibold text-[#111827] focus:bg-white focus:outline-none sm:col-span-6"
@@ -175,7 +175,7 @@ export function ProjectsMenuPage({
               onChange={(e) => setNewPreset(e.target.value)}
               className="rounded-xl border-2 border-[#111827] bg-white px-3 py-2 text-xs font-bold text-[#111827] sm:col-span-3"
             >
-              <option value="namaido">Preset: NAMAIDO</option>
+              <option value="acme">Preset: acme</option>
               <option value="industrial">Preset: All 6 Wireframes</option>
               <option value="blank">Preset: Blank Canvas</option>
             </select>
@@ -420,3 +420,4 @@ export function ProjectsMenuPage({
     </div>
   );
 }
+

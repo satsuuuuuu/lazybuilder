@@ -1,36 +1,215 @@
 ﻿import JSZip from "jszip";
-import { renderToStaticMarkup } from "react-dom/server";
-import { createElement } from "react";
-import { SECTION_REGISTRY } from "../sections";
+import { buildClientAdminV2Script } from "./clientAdminV2";
 
-async function sha256Hex(text) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+const builderSectionFiles = import.meta.glob("../sections/**/*", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+});
+
+const builderUtilsFiles = import.meta.glob("../utils/**/*", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+});
+
+const builderComponentsFiles = import.meta.glob("../components/**/*", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+});
+
+async function sha256Hex(str) {
+  const buf = new TextEncoder().encode(str || "admin");
+  const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(hashBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
-export async function exportStandaloneZip(siteTitle, sections, cmsOptions = {}) {
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function toComponentName(type, index) {
+  const cleaned = String(type || "Section")
+    .replace(/[^a-zA-Z0-9]+(.)/g, (_, chr) => chr.toUpperCase())
+    .replace(/[^a-zA-Z0-9]/g, "");
+  const base = cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : "Section";
+  return `${base}Section${index + 1}`;
+}
+
+function buildSectionAdminJsxFile(sec, index) {
+  const props = sec.props || {};
+  const imageKeys = Object.keys(props).filter((k) => k.toLowerCase().includes("image"));
+  if (!imageKeys.includes("bgImage")) imageKeys.push("bgImage");
+
+  const listKey = Array.isArray(props.products)
+    ? "products"
+    : Array.isArray(props.cards)
+    ? "cards"
+    : Array.isArray(props.items)
+    ? "items"
+    : Array.isArray(props.slides)
+    ? "slides"
+    : "items";
+
+  const textKeys = Object.keys(props).filter(
+    (k) =>
+      typeof props[k] === "string" &&
+      !k.toLowerCase().includes("image") &&
+      !["bgColor", "fontFamily", "textColor"].includes(k)
+  );
+
+  const adminCompName = `${toComponentName(sec.type, index)}Admin`;
+
+  return `export const SECTION_ADMIN_META = {
+  sectionIndex: ${index},
+  sectionId: ${JSON.stringify(sec.id)},
+  sectionType: ${JSON.stringify(sec.type)},
+  imageKeys: ${JSON.stringify(imageKeys)},
+  textKeys: ${JSON.stringify(textKeys)},
+  collectionKey: ${JSON.stringify(listKey)},
+};
+
+export function ${adminCompName}({ section, onChangeSection }) {
+  const currentProps = section?.props || {};
+
+  const updateField = (key, value) => {
+    onChangeSection({
+      ...section,
+      props: { ...currentProps, [key]: value },
+    });
+  };
+
+  return (
+    <div data-lb-section-admin={${JSON.stringify(sec.id)}} className="space-y-3 rounded-xl border-2 border-stone-900 bg-white p-4">
+      <div className="flex items-center justify-between">
+        <strong className="text-xs font-extrabold uppercase">
+          Section ${index + 1} Admin ({SECTION_ADMIN_META.sectionType})
+        </strong>
+      </div>
+      {SECTION_ADMIN_META.imageKeys.map((imgKey) => (
+        <div key={imgKey} className="space-y-1">
+          <label className="block text-[11px] font-bold">{imgKey}</label>
+          <input
+            type="text"
+            value={currentProps[imgKey] || ""}
+            onChange={(e) => updateField(imgKey, e.target.value)}
+            placeholder="Image URL or data URL"
+            className="w-full rounded-lg border border-stone-400 px-2.5 py-1.5 text-xs"
+          />
+        </div>
+      ))}
+      {SECTION_ADMIN_META.textKeys.map((txtKey) => (
+        <div key={txtKey} className="space-y-1">
+          <label className="block text-[11px] font-bold">{txtKey}</label>
+          <input
+            type="text"
+            value={currentProps[txtKey] || ""}
+            onChange={(e) => updateField(txtKey, e.target.value)}
+            className="w-full rounded-lg border border-stone-400 px-2.5 py-1.5 text-xs"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+`;
+}
+
+export async function exportStandaloneZip(siteTitle = "Exported Website", sections = [], cmsOptions = {}) {
   const zip = new JSZip();
-  const passcodeHash = await sha256Hex(cmsOptions.passcode || "admin");
-  const supabaseUrl = (cmsOptions.supabaseUrl || "").trim();
-  const supabaseKey = (cmsOptions.supabaseKey || "").trim();
+  const safeTitle = String(siteTitle || "Exported Website").trim();
+  const slug = safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "website";
+  const passHash = await sha256Hex(cmsOptions.passcode || "admin");
 
-  const renderedBody = sections
-    .map((sec) => {
-      const def = SECTION_REGISTRY[sec.type];
-      if (!def) return "";
-      const html = renderToStaticMarkup(createElement(def.component, { ...sec.props, replayKey: 0 }));
-      const ff = sec.props?.fontFamily ? `font-family:'${sec.props.fontFamily}',sans-serif;` : "";
-      const tc = sec.props?.textColor ? `color:${sec.props.textColor};` : "";
-      const tcClass = sec.props?.textColor ? ` class="[&_h1]:!text-inherit [&_h2]:!text-inherit [&_h3]:!text-inherit [&_p]:!text-inherit [&_span]:!text-inherit"` : "";
-      return `<div data-lb-section-id="${sec.id}" data-lb-section-type="${sec.type}" style="${ff}${tc}"${tcClass}>${html}</div>`;
-    })
-    .join("\n");
+  const sectionsFolder = zip.folder("src/sections");
+  const adminFolder = zip.folder("src/admin");
+  const dataFolder = zip.folder("src/data");
+  const componentsFolder = zip.folder("src/components");
+  const configFolder = zip.folder("config");
+  zip.folder("public");
 
-  const initialPayload = {
-    siteTitle: siteTitle || "LazyBuilder Site",
-    passcodeHash,
-    supabaseUrl,
-    supabaseKey,
+  const utilsFolder = zip.folder("src/utils");
+
+  for (const [filePath, rawContent] of Object.entries(builderSectionFiles)) {
+    if (typeof rawContent !== "string") continue;
+    const relPath = filePath.replace(/^\.\.\/sections\//, "");
+    if (!relPath) continue;
+    sectionsFolder.file(relPath, rawContent);
+  }
+
+  for (const [filePath, rawContent] of Object.entries(builderUtilsFiles)) {
+    if (typeof rawContent !== "string") continue;
+    const relPath = filePath.replace(/^\.\.\/utils\//, "");
+    if (!relPath) continue;
+    utilsFolder.file(relPath, rawContent);
+  }
+
+  for (const [filePath, rawContent] of Object.entries(builderComponentsFiles)) {
+    if (typeof rawContent !== "string") continue;
+    const relPath = filePath.replace(/^\.\.\/components\//, "");
+    if (!relPath) continue;
+    componentsFolder.file(relPath, rawContent);
+  }
+
+  const sectionManifest = [];
+  const adminExports = [];
+
+  sections.forEach((sec, idx) => {
+    const prefix = String(idx + 1).padStart(2, "0");
+    const safeType = String(sec.type || "section").replace(/[^a-z0-9_-]+/gi, "-");
+    const compName = toComponentName(sec.type, idx);
+    const adminCompName = `${compName}Admin`;
+    const adminFileName = `${prefix}-${safeType}-admin.jsx`;
+
+    adminFolder.file(adminFileName, buildSectionAdminJsxFile(sec, idx));
+    adminExports.push(
+      `export { ${adminCompName}, SECTION_ADMIN_META as ${compName}AdminMeta } from "./${adminFileName.replace(
+        /\.jsx$/,
+        ""
+      )}";`
+    );
+
+    sectionManifest.push({
+      order: idx + 1,
+      id: sec.id,
+      type: sec.type,
+      component: compName,
+      adminFile: `src/admin/${adminFileName}`,
+    });
+  });
+
+  adminFolder.file("index.js", `${adminExports.join("\n")}\n`);
+
+  const fullConfig = {
+    siteTitle: safeTitle,
+    siteSlug: slug,
+    exportedAt: new Date().toISOString(),
+    includeAdmin: cmsOptions.includeAdmin !== false,
+    sectionsManifest: sectionManifest,
+    vercel: {
+      projectName: cmsOptions.vercelProjectName || slug,
+      customDomain: cmsOptions.vercelDomain || "",
+      framework: "vite",
+      outputDirectory: "dist",
+    },
+    web3forms: {
+      accessKey: cmsOptions.web3FormsKey || "",
+      recipientEmail: cmsOptions.web3FormsEmail || "",
+      subjectPrefix: cmsOptions.web3FormsSubject || `New Inquiry — ${safeTitle}`,
+    },
+    database: {
+      provider: "supabase",
+      supabaseUrl: cmsOptions.supabaseUrl || "",
+      supabaseKey: cmsOptions.supabaseKey || "",
+      tableName: cmsOptions.supabaseTable || "site_configs",
+    },
     sections,
   };
 
@@ -39,377 +218,223 @@ export async function exportStandaloneZip(siteTitle, sections, cmsOptions = {}) 
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${siteTitle || "LazyBuilder Site"}</title>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=Fraunces:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600;700;800&family=Lexend+Mega:wght@400;500;600;700;800&family=Lexend:wght@400;500;600;700;800&family=Montserrat:wght@400;600;700;800&family=Outfit:wght@400;600;700;800&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;600;700&display=swap" />
-<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/ScrollTrigger.min.js"></script>
-  <style>
-    @keyframes marquee-left { 0% { transform: translateX(0%); } 100% { transform: translateX(-50%); } }
-    @keyframes marquee-right { 0% { transform: translateX(-50%); } 100% { transform: translateX(0%); } }
-    .animate-marquee-left { animation: marquee-left 28s linear infinite; }
-    .animate-marquee-right { animation: marquee-right 28s linear infinite; }
-  </style>
+  <title>${escapeHtml(safeTitle)}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563EB'/><text x='16' y='22' font-size='16' font-weight='bold' text-anchor='middle' fill='white'>L</text></svg>" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=Fraunces:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600;700;800&family=Lexend+Mega:wght@400;500;600;700;800&family=Lexend:wght@400;500;600;700;800&family=Montserrat:wght@400;600;700;800&family=Outfit:wght@400;600;700;800&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;600;700&display=swap" />
 </head>
-<body class="antialiased bg-white text-slate-900">
-  <main id="site-root" class="@container">${renderedBody}</main>
-  <script id="lb-initial-config" type="application/json">${JSON.stringify(initialPayload)}</script>
-  <script src="./animations.js"></script>
-  <script src="./cms-backend.js"></script>
+<body class="bg-white text-stone-900 antialiased">
+  <div id="root"></div>
+  <script>
+    window.__LAZYBUILDER_CONFIG__ = ${JSON.stringify(fullConfig, null, 2)};
+  </script>
+  <script type="module" src="/src/main.jsx"></script>
+  <script src="./src/components/client-admin-v2.js"></script>
 </body>
 </html>`;
 
-  const animationsJs = `window.lbInitAnimations = function () {
-  if (window.gsap && window.ScrollTrigger) {
-    gsap.registerPlugin(ScrollTrigger);
-    gsap.from(".lb-hero-stagger", { y: 32, opacity: 0, duration: 0.8, stagger: 0.12, ease: "power3.out", clearProps: "transform" });
-    gsap.from(".lb-spot-item", { y: 28, opacity: 0, duration: 0.85, stagger: 0.12, ease: "power3.out", clearProps: "transform" });
-    document.querySelectorAll("[data-lb-scroll-arc]").forEach((sec) => {
-      const items = gsap.utils.toArray(".lb-arc-card", sec);
-      if (!items.length) return;
-      const mid = (items.length - 1) / 2;
-      const tl = gsap.timeline({
-        scrollTrigger: {
-          trigger: sec,
-          start: "top 65%",
-          end: () => "+=" + Math.round(window.innerHeight * 1.5),
-          scrub: 0.65,
-          invalidateOnRefresh: true
-        }
-      });
-      items.forEach((card, idx) => {
-        const norm = mid > 0 ? (idx - mid) / mid : 0;
-        tl.to(card, { x: norm * 42, y: Math.pow(Math.abs(norm), 1.75) * 125, rotation: norm * 24, ease: "none" }, 0);
-      });
-    });
-    gsap.utils.toArray(".lb-grid-card, .lb-col-card, .lb-quad-card, .lb-hpair-item, .lb-namaido-card, .lb-np-card").forEach((card, i) => {
-      gsap.from(card, {
-        y: 36, opacity: 0, duration: 0.7, delay: (i % 3) * 0.12, ease: "power3.out", clearProps: "transform",
-        scrollTrigger: { trigger: card, start: "top 86%", once: true }
-      });
-    });
-  }
-  document.querySelectorAll("button[aria-expanded]").forEach((btn) => {
-    btn.onclick = () => {
-      const expanded = btn.getAttribute("aria-expanded") === "true";
-      btn.setAttribute("aria-expanded", String(!expanded));
-      const panel = btn.nextElementSibling;
-      if (panel) {
-        panel.classList.toggle("grid-rows-[1fr]", !expanded);
-        panel.classList.toggle("opacity-100", !expanded);
-        panel.classList.toggle("grid-rows-[0fr]", expanded);
-        panel.classList.toggle("opacity-0", expanded);
+  const viteConfigJs = `import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+});
+`;
+
+  const indexCss = `@import "tailwindcss";
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+}
+`;
+
+  const srcAppJsx = `import { useEffect, useState } from "react";
+import { SECTION_REGISTRY } from "./sections/index.js";
+
+function loadInitialSections() {
+  const cfg = window.__LAZYBUILDER_CONFIG__ || {};
+  const slug = cfg.siteSlug || "website";
+  try {
+    const saved = localStorage.getItem("lb_admin_panel_" + slug);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {}
+  return Array.isArray(cfg.sections) ? cfg.sections : [];
+}
+
+export default function App() {
+  const [sections, setSections] = useState(loadInitialSections);
+
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key && e.key.startsWith("lb_admin_panel_")) {
+        setSections(loadInitialSections());
       }
     };
-  });
-  document.querySelectorAll("[data-carousel-slides]").forEach((stage) => {
-    const slides = JSON.parse(stage.getAttribute("data-carousel-slides") || "[]");
-    if (!slides.length) return;
-    let idx = 0;
-    const sec = stage.closest("section");
-    const render = () => {
-      const s = slides[idx];
-      const img = stage.querySelector("[data-carousel-img]");
-      const tag = stage.querySelector("[data-carousel-tag]");
-      const title = stage.querySelector("[data-carousel-title]");
-      const desc = stage.querySelector("[data-carousel-desc]");
-      if (img) img.src = s.image;
-      if (tag) tag.textContent = s.tag;
-      if (title) title.textContent = s.title;
-      if (desc) desc.textContent = s.description;
-      if (window.gsap) gsap.fromTo(stage, { scale: 0.96, opacity: 0.5 }, { scale: 1, opacity: 1, duration: 0.55 });
-    };
-    const prevBtn = sec?.querySelector("[aria-label='Previous slide']");
-    const nextBtn = sec?.querySelector("[aria-label='Next slide']");
-    if (prevBtn) prevBtn.onclick = () => { idx = (idx - 1 + slides.length) % slides.length; render(); };
-    if (nextBtn) nextBtn.onclick = () => { idx = (idx + 1) % slides.length; render(); };
-  });
-};
-document.addEventListener("DOMContentLoaded", () => { window.lbInitAnimations(); });`;
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
-  const cmsBackendJs = `(function () {
-  const rawEl = document.getElementById("lb-initial-config");
-  if (!rawEl) return;
-  const baseCfg = JSON.parse(rawEl.textContent || "{}");
-  const STORAGE_KEY = "lb_cms_state_" + (baseCfg.siteTitle || "default").toLowerCase().replace(/[^a-z0-9]+/g, "_");
-  let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || baseCfg;
-  let unlocked = false;
-  let selectedSecId = state.sections?.[0]?.id || null;
-
-  async function sha256(str) {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
-    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  async function loadRemoteConfig() {
-    if (!baseCfg.supabaseUrl || !baseCfg.supabaseKey) return;
-    try {
-      const res = await fetch(baseCfg.supabaseUrl + "/rest/v1/site_configs?site_key=eq." + encodeURIComponent(STORAGE_KEY) + "&select=payload", {
-        headers: { apikey: baseCfg.supabaseKey, Authorization: "Bearer " + baseCfg.supabaseKey }
-      });
-      if (res.ok) {
-        const rows = await res.json();
-        if (rows?.[0]?.payload) {
-          state = rows[0].payload;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-          applyStateToDOM();
+  return (
+    <div className="min-h-screen bg-[#F4F5F7] text-stone-900">
+      {sections.map((sec, idx) => {
+        const meta = SECTION_REGISTRY?.[sec.type];
+        const Comp = meta?.component;
+        if (!Comp) return null;
+        const isNavbar = meta?.category === "Navbar" || String(sec.type || "").startsWith("navbar_");
+        if (isNavbar) {
+          return (
+            <div
+              key={sec.id || idx}
+              data-lb-section-id={sec.id}
+              data-lb-section-type={sec.type}
+              className="sticky top-0 z-50 w-full"
+            >
+              <Comp {...(sec.props || {})} />
+            </div>
+          );
         }
-      }
-    } catch (_) {}
-  }
+        return (
+          <div
+            key={sec.id || idx}
+            data-lb-section-id={sec.id}
+            data-lb-section-type={sec.type}
+            className="w-full px-4 sm:px-6 lg:px-10"
+          >
+            <div className="mx-auto w-full max-w-6xl">
+              <Comp {...(sec.props || {})} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+`;
 
-  async function persistState() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    applyStateToDOM();
-    if (baseCfg.supabaseUrl && baseCfg.supabaseKey) {
-      try {
-        await fetch(baseCfg.supabaseUrl + "/rest/v1/site_configs", {
-          method: "POST",
-          headers: {
-            apikey: baseCfg.supabaseKey,
-            Authorization: "Bearer " + baseCfg.supabaseKey,
-            "Content-Type": "application/json",
-            Prefer: "resolution=merge-duplicates"
-          },
-          body: JSON.stringify({ site_key: STORAGE_KEY, payload: state })
-        });
-      } catch (_) {}
-    }
-  }
+  const mainJsx = `import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./index.css";
+import App from "./App.jsx";
 
-  function applyStateToDOM() {
-    document.title = state.siteTitle || "Site";
-    (state.sections || []).forEach((sec) => {
-      const wrap = document.querySelector('[data-lb-section-id="' + sec.id + '"]');
-      if (!wrap) return;
-      const sectionEl = wrap.querySelector("section, footer");
-      if (sectionEl && sec.props) {
-        if (sec.props.bgColor) sectionEl.style.backgroundColor = sec.props.bgColor;
-        if (sec.props.textStyles) {
-          Object.entries(sec.props.textStyles).forEach(([fk, st]) => {
-            if (!st) return;
-            const rawVal = typeof sec.props[fk] === "string" ? sec.props[fk].trim() : "";
-            let target = null;
-            if (rawVal) {
-              for (const el of wrap.querySelectorAll("h1, h2, h3, p, span, a, button, em")) {
-                if (el.textContent && el.textContent.trim().includes(rawVal) && el.children.length <= 2) { target = el; break; }
-              }
-            }
-            if (target) {
-              if (st.fontFamily) target.style.setProperty("font-family", '"' + st.fontFamily + '", sans-serif', "important");
-              if (st.fontWeight) target.style.setProperty("font-weight", st.fontWeight, "important");
-              if (st.fontSize) target.style.setProperty("font-size", st.fontSize + "px", "important");
-              if (st.color) target.style.setProperty("color", st.color, "important");
-            }
-          });
-        }
-        wrap.style.fontFamily = sec.props.fontFamily ? '"' + sec.props.fontFamily + '", sans-serif' : "";
-        wrap.style.color = sec.props.textColor || "";
-        sectionEl.style.backgroundImage = sec.props.bgImage ? "url(" + sec.props.bgImage + ")" : "";
-        const h1 = sectionEl.querySelector("h1");
-        const h2 = sectionEl.querySelector("h2");
-        if (h1 && sec.props.title) h1.textContent = sec.props.title;
-        if (h2 && sec.props.heading) h2.textContent = sec.props.heading;
-        const pLead = sectionEl.querySelector("p");
-        if (pLead && (sec.props.subtitle || sec.props.subheading || sec.props.body)) {
-          pLead.textContent = sec.props.subtitle || sec.props.subheading || sec.props.body;
-        }
-        const heroImg = sectionEl.querySelector(".lb-hero-media img, .lb-split-img img");
-        if (heroImg && (sec.props.heroImage || sec.props.image)) {
-          heroImg.src = sec.props.heroImage || sec.props.image;
-        }
-        if (Array.isArray(sec.props.cards)) {
-          const domCards = sectionEl.querySelectorAll("article, [data-nw-id], .lb-np-card, .lb-quad-card");
-          sec.props.cards.forEach((c, idx) => {
-            const cardEl = domCards[idx];
-            if (!cardEl) return;
-            const cTitle = cardEl.querySelector("h3, p.font-display");
-            const cDesc = cardEl.querySelector("p:not(.font-display)");
-            const cImg = cardEl.querySelector("img");
-            if (cTitle) cTitle.textContent = c.title;
-            if (cDesc && typeof c.description === "string") cDesc.textContent = c.description;
-            if (cImg && c.image) cImg.src = c.image;
-          });
-        }
-        if (Array.isArray(sec.props.slides)) {
-          const stage = sectionEl.querySelector("[data-carousel-slides]");
-          if (stage) {
-            stage.setAttribute("data-carousel-slides", JSON.stringify(sec.props.slides));
-            const first = sec.props.slides[0];
-            if (first) {
-              const img = stage.querySelector("[data-carousel-img]");
-              const tag = stage.querySelector("[data-carousel-tag]");
-              const title = stage.querySelector("[data-carousel-title]");
-              const desc = stage.querySelector("[data-carousel-desc]");
-              if (img) img.src = first.image;
-              if (tag) tag.textContent = first.tag;
-              if (title) title.textContent = first.title;
-              if (desc) desc.textContent = first.description;
-            }
-          }
-        }
-      }
-    });
-    if (window.lbInitAnimations) window.lbInitAnimations();
-  }
+createRoot(document.getElementById("root")).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
+`;
 
-  function openAdminDrawer() {
-    let drawer = document.getElementById("lb-admin-drawer");
-    if (drawer) { drawer.remove(); return; }
-    drawer = document.createElement("div");
-    drawer.id = "lb-admin-drawer";
-    drawer.className = "fixed inset-y-0 right-0 z-[9999] w-96 max-w-full overflow-y-auto border-l border-slate-800 bg-slate-950 p-5 text-slate-100 shadow-2xl font-sans";
-    document.body.appendChild(drawer);
-    renderDrawer(drawer);
-  }
+  const packageJson = JSON.stringify(
+    {
+      name: slug,
+      private: true,
+      version: "1.0.0",
+      type: "module",
+      scripts: {
+        dev: "vite",
+        build: "vite build",
+        preview: "vite preview",
+      },
+      dependencies: {
+        "@gsap/react": "^2.1.1",
+        gsap: "^3.12.5",
+        jszip: "^3.10.1",
+        "lucide-react": "^0.460.0",
+        react: "^19.0.0",
+        "react-dom": "^19.0.0",
+      },
+      devDependencies: {
+        "@tailwindcss/vite": "^4.0.0",
+        "@vitejs/plugin-react": "^4.3.4",
+        tailwindcss: "^4.0.0",
+        vite: "^6.0.0",
+      },
+    },
+    null,
+    2
+  );
 
-  function renderDrawer(drawer) {
-    if (!unlocked) {
-      drawer.innerHTML = '<div class="space-y-4"><div class="flex items-center justify-between"><h2 class="text-base font-bold">Site Backend Login</h2><button id="lb-close-adm" class="text-xs text-slate-400 hover:text-white">Close</button></div><p class="text-xs text-slate-400">Enter your admin passcode to edit sections, text, images, and cards.</p><input id="lb-pass-input" type="password" placeholder="Passcode" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" /><button id="lb-login-btn" class="w-full rounded-lg bg-indigo-600 py-2 text-sm font-semibold text-white hover:bg-indigo-500">Unlock Backend</button><p id="lb-login-err" class="text-xs text-rose-400 hidden">Invalid passcode.</p></div>';
-      drawer.querySelector("#lb-close-adm").onclick = () => drawer.remove();
-      drawer.querySelector("#lb-login-btn").onclick = async () => {
-        const val = drawer.querySelector("#lb-pass-input").value;
-        if ((await sha256(val)) === state.passcodeHash) {
-          unlocked = true;
-          renderDrawer(drawer);
-        } else {
-          drawer.querySelector("#lb-login-err").classList.remove("hidden");
-        }
-      };
-      return;
-    }
+  const vercelJson = JSON.stringify(
+    {
+      version: 2,
+      framework: "vite",
+      buildCommand: "npm run build",
+      outputDirectory: "dist",
+      rewrites: [{ source: "/(.*)", destination: "/index.html" }],
+    },
+    null,
+    2
+  );
 
-    const sec = (state.sections || []).find((s) => s.id === selectedSecId) || state.sections?.[0];
-    let html = '<div class="space-y-4"><div class="flex items-center justify-between border-b border-slate-800 pb-3"><h2 class="text-sm font-bold text-white">Section Backend CMS</h2><div class="flex gap-2"><button id="lb-export-json" class="rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white">Download JSON</button><button id="lb-close-adm" class="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300">Close</button></div></div>';
-    html += '<div><label class="block text-xs text-slate-400 mb-1">Select Section to Edit</label><select id="lb-sec-select" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white">';
-    (state.sections || []).forEach((s, i) => {
-      html += '<option value="' + s.id + '"' + (s.id === sec?.id ? " selected" : "") + '>' + (i + 1) + ". " + s.type + '</option>';
-    });
-    html += '</select></div>';
+  const supabaseSql = `-- Run in Supabase SQL Editor so client #admin changes save to the database
+create table if not exists public.${fullConfig.database.tableName || "site_configs"} (
+  site_slug text primary key,
+  site_title text not null,
+  admin_version text,
+  sections jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
 
-    if (sec && sec.props) {
-      Object.entries(sec.props).forEach(([k, v]) => {
-        if (typeof v !== "string") return;
-        const isImg = k.toLowerCase().includes("image");
-        html += '<div class="space-y-1"><label class="block text-xs text-slate-400">' + k + '</label>';
-        html += '<input data-prop-key="' + k + '" type="text" value="' + v.replace(/"/g, "&quot;") + '" class="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />';
-        if (isImg) {
-          html += '<input data-file-key="' + k + '" type="file" accept="image/*" class="block w-full text-[11px] text-slate-400 mt-1" />';
-        }
-        html += '</div>';
-      });
+alter table public.${fullConfig.database.tableName || "site_configs"} enable row level security;
 
-      const listKey = Array.isArray(sec.props.cards) ? "cards" : Array.isArray(sec.props.slides) ? "slides" : Array.isArray(sec.props.items) ? "items" : null;
-      if (listKey) {
-        html += '<div class="border-t border-slate-800 pt-3 space-y-2"><div class="flex items-center justify-between"><span class="text-xs font-bold uppercase text-slate-300">' + listKey + '</span><button id="lb-add-item" class="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white">+ Add Item</button></div>';
-        sec.props[listKey].forEach((item, idx) => {
-          html += '<div class="rounded-lg border border-slate-800 bg-slate-900/80 p-2.5 space-y-1.5"><div class="flex justify-between items-center"><span class="text-[11px] font-semibold text-slate-400">#' + (idx + 1) + '</span><button data-del-idx="' + idx + '" class="text-[11px] text-rose-400">Remove</button></div>';
-          html += '<input data-item-idx="' + idx + '" data-item-field="title" value="' + (item.title || "").replace(/"/g, "&quot;") + '" class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />';
-          if ("description" in item || "detail" in item) {
-            const dField = "detail" in item ? "detail" : "description";
-            html += '<textarea data-item-idx="' + idx + '" data-item-field="' + dField + '" rows="2" class="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200">' + (item[dField] || "") + '</textarea>';
-          }
-          if ("image" in item) {
-            html += '<input data-item-file="' + idx + '" type="file" accept="image/*" class="block w-full text-[11px] text-slate-400" />';
-          }
-          html += '</div>';
-        });
-        html += '</div>';
-      }
-    }
-    html += '</div>';
-    drawer.innerHTML = html;
+drop policy if exists "Allow anon read/write for site_configs" on public.${
+    fullConfig.database.tableName || "site_configs"
+  };
+create policy "Allow anon read/write for site_configs"
+  on public.${fullConfig.database.tableName || "site_configs"}
+  for all
+  using (true)
+  with check (true);
+`;
 
-    drawer.querySelector("#lb-close-adm").onclick = () => drawer.remove();
-    drawer.querySelector("#lb-export-json").onclick = () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "site-config.json";
-      a.click();
-    };
-    drawer.querySelector("#lb-sec-select").onchange = (e) => { selectedSecId = e.target.value; renderDrawer(drawer); };
+  const readmeMd = `# ${safeTitle}
 
-    drawer.querySelectorAll("[data-prop-key]").forEach((inp) => {
-      inp.oninput = (e) => {
-        sec.props[e.target.getAttribute("data-prop-key")] = e.target.value;
-        persistState();
-      };
-    });
-    drawer.querySelectorAll("[data-file-key]").forEach((inp) => {
-      inp.onchange = (e) => {
-        const f = e.target.files?.[0];
-        if (!f) return;
-        const r = new FileReader();
-        r.onload = () => { sec.props[e.target.getAttribute("data-file-key")] = r.result; persistState(); renderDrawer(drawer); };
-        r.readAsDataURL(f);
-      };
-    });
+Exported with **LAzy builder** as a Vite + React + Tailwind CSS v4 project.
 
-    const listKey = Array.isArray(sec?.props?.cards) ? "cards" : Array.isArray(sec?.props?.slides) ? "slides" : Array.isArray(sec?.props?.items) ? "items" : null;
-    if (listKey) {
-      drawer.querySelector("#lb-add-item").onclick = () => {
-        const sample = sec.props[listKey][0] || { title: "New Item", description: "Description", image: "" };
-        const clone = { ...sample, id: "item_" + Date.now(), title: "New " + (sample.title || "Item") };
-        sec.props[listKey].push(clone);
-        persistState();
-        renderDrawer(drawer);
-      };
-      drawer.querySelectorAll("[data-del-idx]").forEach((btn) => {
-        btn.onclick = () => {
-          sec.props[listKey].splice(Number(btn.getAttribute("data-del-idx")), 1);
-          persistState();
-          renderDrawer(drawer);
-        };
-      });
-      drawer.querySelectorAll("[data-item-idx]").forEach((inp) => {
-        inp.oninput = (e) => {
-          const i = Number(e.target.getAttribute("data-item-idx"));
-          const f = e.target.getAttribute("data-item-field");
-          sec.props[listKey][i][f] = e.target.value;
-          persistState();
-        };
-      });
-      drawer.querySelectorAll("[data-item-file]").forEach((inp) => {
-        inp.onchange = (e) => {
-          const f = e.target.files?.[0];
-          if (!f) return;
-          const i = Number(e.target.getAttribute("data-item-file"));
-          const r = new FileReader();
-          r.onload = () => { sec.props[listKey][i].image = r.result; persistState(); renderDrawer(drawer); };
-          r.readAsDataURL(f);
-        };
-      });
-    }
-  }
+## Local Development
 
-  window.addEventListener("keydown", (e) => {
-    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "e") openAdminDrawer();
-  });
-  window.addEventListener("hashchange", () => {
-    if (window.location.hash === "#admin") openAdminDrawer();
-  });
-  document.addEventListener("DOMContentLoaded", () => {
-    applyStateToDOM();
-    loadRemoteConfig();
-    if (window.location.hash === "#admin") openAdminDrawer();
-  });
-})();`;
+\`\`\`bash
+npm install
+npm run dev
+\`\`\`
+
+## Deploy to Vercel
+
+- Framework Preset: **Vite**
+- Build Command: \`npm run build\`
+- Output Directory: \`dist\`
+`;
 
   zip.file("index.html", indexHtml);
-  zip.file("animations.js", animationsJs);
-  zip.file("cms-backend.js", cmsBackendJs);
-  zip.file("site-config.json", JSON.stringify(initialPayload, null, 2));
+  zip.file("vite.config.js", viteConfigJs);
+  zip.file("src/index.css", indexCss);
+  zip.file("src/main.jsx", mainJsx);
+  zip.file("src/App.jsx", srcAppJsx);
+  dataFolder.file("site-config.json", JSON.stringify(fullConfig, null, 2));
+  componentsFolder.file(
+    "client-admin-v2.js",
+    buildClientAdminV2Script(safeTitle, slug, passHash, fullConfig)
+  );
+  configFolder.file("vercel.json", vercelJson);
+  configFolder.file("supabase-setup.sql", supabaseSql);
+  zip.file("package.json", packageJson);
+  zip.file("README.md", readmeMd);
 
   const blob = await zip.generateAsync({ type: "blob" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${(siteTitle || "lazybuilder-site").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.zip`;
+  a.download = `${slug}-lazybuilder.zip`;
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   URL.revokeObjectURL(url);
 }
-
 
 
 
