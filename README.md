@@ -1,3 +1,5 @@
+## Current Capabilities
+
 - Create, open, rename, duplicate, trash, restore, and permanently delete website projects stored locally
 - Apply starter presets (`Acme Industries`, `Wireframe Showcase`, `Blank Canvas`)
 - Toggle between Desktop and Mobile viewport previews
