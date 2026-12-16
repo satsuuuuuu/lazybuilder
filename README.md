@@ -1,4 +1,5 @@
 ## Current Capabilities
+- **Per-Section Admin & `/#admin` Access:** Every section has its own dedicated admin controls on the admin side, easily accessible via `/#admin` using the default password `admin` when no custom password is set in the builder.
 - **Full Developable Codebase Export:** Exports a complete, standalone React + Vite + Tailwind CSS project (`src/sections/`, `src/components/`, `src/data/site-config.json`)—not a locked static template—giving you full ownership to customize components, add custom logic, or deploy code-level changes directly in your own editor.
 
 - Create, open, rename, duplicate, trash, restore, and permanently delete website projects stored locally
