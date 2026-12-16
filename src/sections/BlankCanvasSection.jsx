@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const RESIZE_HANDLES = [
   { dir: "nw", cursor: "nwse-resize", className: "-top-1.5 -left-1.5 h-3 w-3 rounded-full" },
@@ -10,6 +10,22 @@ const RESIZE_HANDLES = [
   { dir: "sw", cursor: "nesw-resize", className: "-bottom-1.5 -left-1.5 h-3 w-3 rounded-full" },
   { dir: "w", cursor: "ew-resize", className: "top-1/2 -left-1 -translate-y-1/2 h-5 w-2 rounded-full" },
 ];
+
+const SNAP_PCT_THRESHOLD = 1.2;
+const SNAP_PX_THRESHOLD = 6;
+
+function clampPct(val, max = 96) {
+  return Math.max(0, Math.min(max, Math.round(val * 10) / 10));
+}
+
+function snapPercentAxis(valPct, targets = [0, 50]) {
+  for (const t of targets) {
+    if (Math.abs(valPct - t) <= SNAP_PCT_THRESHOLD) {
+      return { value: t, guidePct: t };
+    }
+  }
+  return { value: valPct, guidePct: null };
+}
 
 function buildShapeClipData(kind, widthPx, heightPx, radius = 14) {
   const w = Math.max(24, widthPx);
@@ -89,6 +105,9 @@ export function BlankCanvasSection({
   const [dropTargetShapeId, setDropTargetShapeId] = useState(null);
   const [resizingState, setResizingState] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [guides, setGuides] = useState({ xPct: null, yPct: null });
+
+  const historyRef = useRef({ past: [], future: [], lastSerialized: "" });
 
   const items = Array.isArray(elements) ? elements : [];
   const activeIds = Array.isArray(selectedElementIds) && selectedElementIds.length > 0
@@ -96,6 +115,25 @@ export function BlankCanvasSection({
     : selectedElementId
     ? [selectedElementId]
     : [];
+
+  useEffect(() => {
+    const serialized = JSON.stringify(items);
+    if (!historyRef.current.lastSerialized) {
+      historyRef.current.lastSerialized = serialized;
+      return;
+    }
+    if (serialized !== historyRef.current.lastSerialized) {
+      historyRef.current.past = [...historyRef.current.past.slice(-29), historyRef.current.lastSerialized];
+      historyRef.current.future = [];
+      historyRef.current.lastSerialized = serialized;
+    }
+  }, [items]);
+
+  const applyElementsChange = (nextElements) => {
+    if (typeof onUpdateProps !== "function") return;
+    historyRef.current.lastSerialized = JSON.stringify(nextElements);
+    onUpdateProps({ elements: nextElements });
+  };
 
   const commitSelection = (nextIds, primaryId = null) => {
     const unique = Array.from(new Set((nextIds || []).filter(Boolean)));
@@ -121,8 +159,124 @@ export function BlankCanvasSection({
   const updateElement = (id, patch) => {
     if (typeof onUpdateProps !== "function") return;
     const next = items.map((el) => (el.id === id ? { ...el, ...patch } : el));
-    onUpdateProps({ elements: next });
+    applyElementsChange(next);
   };
+
+  const handleUndo = () => {
+    if (typeof onUpdateProps !== "function") return;
+    const { past, future, lastSerialized } = historyRef.current;
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    historyRef.current.past = past.slice(0, -1);
+    historyRef.current.future = [lastSerialized, ...future.slice(0, 29)];
+    historyRef.current.lastSerialized = previous;
+    try {
+      onUpdateProps({ elements: JSON.parse(previous) });
+    } catch {
+      // Ignore malformed history snapshot
+    }
+  };
+
+  const handleRedo = () => {
+    if (typeof onUpdateProps !== "function") return;
+    const { past, future, lastSerialized } = historyRef.current;
+    if (future.length === 0) return;
+    const nextSnapshot = future[0];
+    historyRef.current.past = [...past.slice(-29), lastSerialized];
+    historyRef.current.future = future.slice(1);
+    historyRef.current.lastSerialized = nextSnapshot;
+    try {
+      onUpdateProps({ elements: JSON.parse(nextSnapshot) });
+    } catch {
+      // Ignore malformed history snapshot
+    }
+  };
+
+  const handleDuplicateSelected = () => {
+    if (typeof onUpdateProps !== "function" || activeIds.length === 0) return;
+    const clones = [];
+    const newIds = [];
+    activeIds.forEach((id, idx) => {
+      const source = items.find((el) => el.id === id);
+      if (!source) return;
+      const newId = `${source.id || "el"}-copy-${Date.now()}-${idx}`;
+      newIds.push(newId);
+      clones.push({
+        ...source,
+        id: newId,
+        x: clampPct((Number.isFinite(source.x) ? source.x : 15) + 3),
+        y: clampPct((Number.isFinite(source.y) ? source.y : 15) + 3),
+      });
+    });
+    if (clones.length > 0) {
+      applyElementsChange([...items, ...clones]);
+      commitSelection(newIds, newIds[newIds.length - 1]);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (editingId) return;
+      const target = e.target;
+      const isFormField =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (isFormField) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "d" && activeIds.length > 0) {
+        e.preventDefault();
+        handleDuplicateSelected();
+        return;
+      }
+
+      if (
+        activeIds.length > 0 &&
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
+      ) {
+        e.preventDefault();
+        const stepPct = e.shiftKey ? 2.5 : 0.5;
+        let dx = 0;
+        let dy = 0;
+        if (e.key === "ArrowLeft") dx = -stepPct;
+        if (e.key === "ArrowRight") dx = stepPct;
+        if (e.key === "ArrowUp") dy = -stepPct;
+        if (e.key === "ArrowDown") dy = stepPct;
+
+        const next = items.map((el) => {
+          if (!activeIds.includes(el.id)) return el;
+          const curX = Number.isFinite(el.x) ? el.x : 15;
+          const curY = Number.isFinite(el.y) ? el.y : 15;
+          return {
+            ...el,
+            x: clampPct(curX + dx),
+            y: clampPct(curY + dy),
+          };
+        });
+        applyElementsChange(next);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const findOverlappingShape = (draggedId, clientX, clientY) => {
     const shapeEls = items.filter((el) => el.id !== draggedId && el.kind && el.kind !== "text" && el.kind !== "image");
@@ -172,9 +326,33 @@ export function BlankCanvasSection({
     const onMove = (moveEvt) => {
       const dxPct = ((moveEvt.clientX - startX) / rect.width) * 100;
       const dyPct = ((moveEvt.clientY - startY) / rect.height) * 100;
+
+      let activeGuideX = null;
+      let activeGuideY = null;
+
+      let snapOffsetX = 0;
+      let snapOffsetY = 0;
+      if (!moveEvt.altKey && initialPositions.length > 0) {
+        const primary = initialPositions[0];
+        const rawX = clampPct(primary.origX + dxPct);
+        const rawY = clampPct(primary.origY + dyPct);
+        const snapX = snapPercentAxis(rawX, [0, 50]);
+        const snapY = snapPercentAxis(rawY, [0, 50]);
+        if (snapX.guidePct !== null) {
+          snapOffsetX = snapX.value - rawX;
+          activeGuideX = snapX.guidePct;
+        }
+        if (snapY.guidePct !== null) {
+          snapOffsetY = snapY.value - rawY;
+          activeGuideY = snapY.guidePct;
+        }
+      }
+
+      setGuides({ xPct: activeGuideX, yPct: activeGuideY });
+
       initialPositions.forEach((pos) => {
-        pos.latestX = Math.max(0, Math.min(95, Math.round((pos.origX + dxPct) * 10) / 10));
-        pos.latestY = Math.max(0, Math.min(95, Math.round((pos.origY + dyPct) * 10) / 10));
+        pos.latestX = clampPct(pos.origX + dxPct + snapOffsetX);
+        pos.latestY = clampPct(pos.origY + dyPct + snapOffsetY);
         const node = canvasRef.current?.querySelector(`[data-canvas-el="${pos.id}"]`);
         if (node) {
           node.style.left = `${pos.latestX}%`;
@@ -193,6 +371,7 @@ export function BlankCanvasSection({
       window.removeEventListener("pointerup", onUp);
       setDraggingId(null);
       setDropTargetShapeId(null);
+      setGuides({ xPct: null, yPct: null });
 
       if (typeof onUpdateProps === "function") {
         let nextItems = items.map((el) => {
@@ -229,7 +408,7 @@ export function BlankCanvasSection({
           );
         }
 
-        onUpdateProps({ elements: nextItems });
+        applyElementsChange(nextItems);
       }
     };
 
@@ -252,8 +431,9 @@ export function BlankCanvasSection({
     const startY = e.clientY;
     const origX = Number.isFinite(item.x) ? item.x : 15;
     const origY = Number.isFinite(item.y) ? item.y : 15;
-    const origW = Number(item.width) || Math.round(elRect.width) || 180;
-    const origH = Number(item.height) > 0 ? Number(item.height) : Math.round(elRect.height) || 80;
+    const origW = Math.min(canvasRect.width, Number(item.width) || Math.round(elRect.width) || 180);
+    const origH = Math.min(canvasRect.height, Number(item.height) > 0 ? Number(item.height) : Math.round(elRect.height) || 80);
+    const aspectRatio = origW / Math.max(1, origH);
     const minW = 24;
     const minH = item.kind === "line" ? 6 : 20;
 
@@ -279,7 +459,7 @@ export function BlankCanvasSection({
       if (dir.includes("w")) {
         const clampedDx = Math.min(dx, origW - minW);
         nextW = Math.max(minW, Math.round(origW - clampedDx));
-        nextX = Math.max(0, Math.round((origX + (clampedDx / canvasRect.width) * 100) * 10) / 10);
+        nextX = clampPct(origX + (clampedDx / canvasRect.width) * 100);
       }
       if (dir.includes("s")) {
         nextH = Math.max(minH, Math.round(origH + dy));
@@ -287,7 +467,29 @@ export function BlankCanvasSection({
       if (dir.includes("n")) {
         const clampedDy = Math.min(dy, origH - minH);
         nextH = Math.max(minH, Math.round(origH - clampedDy));
-        nextY = Math.max(0, Math.round((origY + (clampedDy / canvasRect.height) * 100) * 10) / 10);
+        nextY = clampPct(origY + (clampedDy / canvasRect.height) * 100);
+      }
+
+      if (moveEvt.shiftKey && item.kind !== "line") {
+        if (dir === "n" || dir === "s") {
+          nextW = Math.max(minW, Math.round(nextH * aspectRatio));
+        } else {
+          nextH = Math.max(minH, Math.round(nextW / aspectRatio));
+        }
+      }
+
+      const maxAllowedW = Math.max(minW, Math.round(canvasRect.width * (1 - nextX / 100)));
+      const maxAllowedH = Math.max(minH, Math.round(canvasRect.height * (1 - nextY / 100)));
+      nextW = Math.min(nextW, maxAllowedW);
+      nextH = Math.min(nextH, maxAllowedH);
+
+      if (!moveEvt.altKey) {
+        const centerXPct = clampPct(nextX + ((nextW / 2) / canvasRect.width) * 100, 100);
+        if (Math.abs(centerXPct - 50) <= (SNAP_PX_THRESHOLD / canvasRect.width) * 100) {
+          setGuides((prev) => ({ ...prev, xPct: 50 }));
+        } else {
+          setGuides((prev) => ({ ...prev, xPct: null }));
+        }
       }
 
       latestX = nextX;
@@ -306,6 +508,7 @@ export function BlankCanvasSection({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       setResizingState(null);
+      setGuides({ xPct: null, yPct: null });
       updateElement(item.id, {
         x: latestX,
         y: latestY,
@@ -333,6 +536,19 @@ export function BlankCanvasSection({
       }}
       className="relative w-full overflow-hidden bg-cover bg-center select-none"
     >
+      {guides.xPct !== null && (
+        <div
+          style={{ left: `${guides.xPct}%` }}
+          className="pointer-events-none absolute inset-y-0 z-40 w-px border-l border-dashed border-[#2563EB]/80"
+        />
+      )}
+      {guides.yPct !== null && (
+        <div
+          style={{ top: `${guides.yPct}%` }}
+          className="pointer-events-none absolute inset-x-0 z-40 h-px border-t border-dashed border-[#2563EB]/80"
+        />
+      )}
+
       {items.length === 0 && (
         <div className="pointer-events-none flex min-h-[520px] items-center justify-center p-8 text-center">
           <div className="rounded-xl border border-dashed border-slate-300 bg-white/80 px-6 py-4 text-xs font-medium text-slate-500">
