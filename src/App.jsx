@@ -1,5 +1,5 @@
-﻿import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Box, Check, Database, Download, FolderKanban, GripVertical, Hand, Layers, LayoutGrid, LocateFixed, Minus, Monitor, Play, Plus, Search, Shapes, Smartphone, Trash2, Type, Undo2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Box, Check, CornerUpLeft, Database, Download, FolderKanban, GripVertical, Hand, Layers, LayoutGrid, LocateFixed, Minus, Monitor, MoveHorizontal, Play, Plus, Search, Shapes, Smartphone, Square, Strikethrough, Trash2, Type, Underline, Undo2, Upload, X } from "lucide-react";
 import { SECTION_CATEGORIES, SECTION_REGISTRY } from "./sections";
 import { exportStandaloneZip } from "./builder/exportSite";
 import { compressImageFile } from "./utils/imageHelpers";
@@ -83,8 +83,8 @@ export default function App() {
   const [selectedCanvasElIds, setSelectedCanvasElIds] = useState([]);
   const [colorPickerTarget, setColorPickerTarget] = useState(null);
   const [colorSearchQuery, setColorSearchQuery] = useState("");
+  const [pillPopover, setPillPopover] = useState(null);
 
-  // Figma-style zoom, free horizontal/vertical pan (Ctrl+Left-Click hold, Space+Left-Click hold, Middle-Click drag, or Pan button), and center controls
   const stageRef = useRef(null);
   const previewCardRef = useRef(null);
   const [zoom, setZoom] = useState(1);
@@ -224,7 +224,10 @@ export default function App() {
     window.addEventListener("pointercancel", onUp);
   };
 
-  useEffect(() => { setColorPickerTarget(null); }, [selectedId, selectedCanvasElId, selectedCanvasElIds]);
+  useEffect(() => {
+    setColorPickerTarget(null);
+    setPillPopover(null);
+  }, [selectedId, selectedCanvasElId, selectedCanvasElIds]);
 
   useEffect(() => {
     if (view !== "builder") return;
@@ -368,11 +371,11 @@ export default function App() {
       text: { id: newId, kind: "text", text: "Editable Text", x: 18, y: 18, width: 280, height: 0, fontSize: 28, textColor: "#111827", fillColor: "transparent", borderColor: "#111827", borderWidth: 0, borderStyle: "none", radius: 8, opacity: 1 },
       image: { id: newId, kind: "image", label: `Image ${idx}`, image: "", x: 24, y: 20, width: 220, height: 160, radius: 12, opacity: 1, clippedShapeKind: "" },
       circle: { id: newId, kind: "circle", x: 35, y: 25, width: 140, height: 140, fillColor: "#2563EB", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 9999, opacity: 1 },
-      triangle: { id: newId, kind: "triangle", x: 28, y: 22, width: 150, height: 135, fillColor: "#10B981", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 0, opacity: 1 },
-      diamond: { id: newId, kind: "diamond", x: 42, y: 24, width: 140, height: 140, fillColor: "#8B5CF6", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 0, opacity: 1 },
+      triangle: { id: newId, kind: "triangle", x: 28, y: 22, width: 150, height: 135, fillColor: "#10B981", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 0, sides: 3, opacity: 1 },
+      diamond: { id: newId, kind: "diamond", x: 42, y: 24, width: 140, height: 140, fillColor: "#8B5CF6", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 0, sides: 4, opacity: 1 },
       pill: { id: newId, kind: "pill", x: 20, y: 35, width: 210, height: 56, fillColor: "#EC4899", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 9999, opacity: 1 },
       line: { id: newId, kind: "line", x: 20, y: 50, width: 240, height: 14, fillColor: "#111827", borderColor: "#111827", borderWidth: 0, borderStyle: "none", radius: 9999, opacity: 1 },
-      rect: { id: newId, kind: "rect", x: 22, y: 22, width: 180, height: 120, fillColor: "#F59E0B", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 14, opacity: 1 },
+      rect: { id: newId, kind: "rect", x: 22, y: 22, width: 180, height: 120, fillColor: "#F59E0B", borderColor: "#111827", borderWidth: 2, borderStyle: "solid", radius: 14, sides: 4, opacity: 1 },
     };
     setSections((prev) => prev.map((sec) => (sec.id === targetSec.id ? { ...sec, props: { ...sec.props, elements: [...els, map[kind] || map.rect] } } : sec)));
     setSelectedCanvasElIds([newId]); setSelectedCanvasElId(newId);
@@ -419,6 +422,35 @@ export default function App() {
   const removeListItem = (idx) => { if (!selected || !listKey) return; updateProps(selected.id, { [listKey]: selected.props[listKey].filter((_, i) => i !== idx) }); };
 
   const activeBlankCanvas = selected?.type === "blank_canvas" ? selected : sections.find((s) => s.type === "blank_canvas") || null;
+
+  const activeCanvasEls = selected?.type === "blank_canvas" && Array.isArray(selected.props?.elements) ? selected.props.elements : [];
+  const activeCanvasEl = activeCanvasEls.find((item) => item.id === selectedCanvasElId) || null;
+  const isTextCanvasEl = activeCanvasEl && (activeCanvasEl.kind || "text") === "text";
+
+  const patchCanvasEl = (elId, patch) => {
+    if (!selected || selected.type !== "blank_canvas") return;
+    updateProps(selected.id, { elements: activeCanvasEls.map((item) => (item.id === elId ? { ...item, ...patch } : item)) });
+  };
+  const removeCanvasEl = (elId) => {
+    if (!selected || selected.type !== "blank_canvas") return;
+    updateProps(selected.id, { elements: activeCanvasEls.filter((item) => item.id !== elId) });
+    if (selectedCanvasElId === elId) setSelectedCanvasElId(null);
+    setSelectedCanvasElIds((prev) => prev.filter((id) => id !== elId));
+  };
+
+  const cycleTextCase = (el) => {
+    const raw = typeof el.text === "string" ? el.text : "";
+    const cur = el.textCase || "none";
+    const nextCase = cur === "none" ? "uppercase" : cur === "uppercase" ? "capitalize" : "none";
+    const nextText = !raw
+      ? raw
+      : nextCase === "uppercase"
+      ? raw.toUpperCase()
+      : nextCase === "capitalize"
+      ? raw.replace(/\b\w+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      : raw;
+    patchCanvasEl(el.id, { textCase: nextCase, textTransform: nextCase === "uppercase" ? "uppercase" : "none", text: nextText });
+  };
 
   const leftNavItems = [
     { id: "sections", label: "Sections", icon: LayoutGrid },
@@ -470,7 +502,7 @@ export default function App() {
               <span className="flex size-3.5 items-center justify-center rounded-full bg-white text-[10px] font-bold text-slate-800">+</span>
               <input type="color" value={currentHex.startsWith("#") && currentHex.length === 7 ? currentHex : "#2563EB"} onChange={(e) => applyColorToTargets(e.target.value)} className="sr-only" />
             </label>
-            <button type="button" title="Transparent / No fill" onClick={() => applyColorToTargets("transparent")} className="flex size-7 items-center justify-center rounded-full border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">⊘</button>
+            <button type="button" title="Transparent / No fill" onClick={() => applyColorToTargets("transparent")} className="flex size-7 items-center justify-center rounded-full border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">?</button>
             <button type="button" title="Current color" onClick={() => applyColorToTargets(currentHex)} style={{ backgroundColor: currentHex }} className="size-7 rounded-full border-2 border-[#7C3AED]" />
           </div>
         </div>
@@ -491,6 +523,11 @@ export default function App() {
       </div>
     );
   };
+
+  const activeBorderStyle = activeCanvasEl?.borderStyle || (Number(activeCanvasEl?.borderWidth) > 0 ? "solid" : "none");
+  const activeStrokeWeight = Number(activeCanvasEl?.borderWidth ?? (activeBorderStyle === "none" ? 0 : 2));
+  const activeCornerRadius = Number(activeCanvasEl?.radius ?? 0);
+  const activeSides = Number(activeCanvasEl?.sides ?? (activeCanvasEl?.kind === "triangle" ? 3 : 4));
 
   return (
     <div className="flex h-screen flex-col bg-[#F4F5F7] text-[#111827]">
@@ -551,6 +588,58 @@ export default function App() {
                 </button>
               );
             })}
+
+            <div
+              data-lb-stage-hud="true"
+              onPointerDownCapture={(e) => e.stopPropagation()}
+              className="mt-auto flex w-14 flex-col items-center gap-1 rounded-2xl border-2 border-[#111827] bg-[#F4F5F7] p-1.5 text-[10px] font-bold text-[#111827] shadow-[2px_2px_0px_#111827]"
+            >
+              <button
+                type="button"
+                title="Pan mode (Ctrl+Left-Click hold, Space+Left-Click hold, or Middle-Click drag)"
+                aria-label="Toggle Pan Mode"
+                onClick={() => setPanToolActive((p) => !p)}
+                className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition ${isPanReady ? "bg-[#2563EB] text-white" : "bg-white text-[#111827] hover:bg-blue-50"}`}
+              >
+                <Hand className={`size-3.5 ${isPanReady ? "text-white" : "text-[#111827]"}`} />
+                <span>Pan</span>
+              </button>
+
+              <button
+                type="button"
+                title="Zoom in"
+                aria-label="Zoom in"
+                onClick={() => stepZoom(0.1)}
+                className="flex h-6 w-full items-center justify-center rounded-lg bg-white text-slate-700 hover:bg-slate-100"
+              >
+                <Plus className="size-3.5" />
+              </button>
+
+              <span className="w-full py-0.5 text-center font-mono text-[10px] font-extrabold text-[#111827]">
+                {Math.round(zoom * 100)}%
+              </span>
+
+              <button
+                type="button"
+                title="Zoom out"
+                aria-label="Zoom out"
+                onClick={() => stepZoom(-0.1)}
+                className="flex h-6 w-full items-center justify-center rounded-lg bg-white text-slate-700 hover:bg-slate-100"
+              >
+                <Minus className="size-3.5" />
+              </button>
+
+              <button
+                type="button"
+                title="Center website preview & reset zoom to 100%"
+                aria-label="Center website preview"
+                onClick={handleCenterCanvas}
+                className="flex w-full flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-white py-1.5 text-[10px] font-extrabold text-[#111827] transition hover:border-[#111827] hover:bg-blue-50 hover:text-[#2563EB]"
+              >
+                <LocateFixed className="size-3.5 text-[#2563EB]" />
+                <span>Center</span>
+              </button>
+            </div>
           </nav>
 
           {activeLeftTab && (
@@ -681,132 +770,477 @@ export default function App() {
           )}
         </aside>
 
-        <main
-          ref={stageRef}
-          onPointerDownCapture={handleStagePointerDown}
-          onContextMenu={(e) => {
-            if (e.ctrlKey || isPanningStage) e.preventDefault();
-          }}
-          style={{
-            backgroundImage: "radial-gradient(#cbd5e1 1.25px, transparent 1.25px)",
-            backgroundSize: "20px 20px",
-            cursor: isPanningStage ? "grabbing" : isPanReady ? "grab" : undefined,
-          }}
-          className="relative z-10 min-w-0 flex-1 overflow-auto bg-[#ECEEF2]"
-        >
-          <div
-            data-lb-stage-hud="true"
-            onPointerDownCapture={(e) => e.stopPropagation()}
-            className="sticky top-3 z-30 mx-auto flex w-fit items-center gap-1.5 rounded-2xl border-2 border-[#111827] bg-white px-2.5 py-1.5 text-xs font-bold text-[#111827] shadow-[3px_3px_0px_#111827]"
+                  <main
+            ref={stageRef}
+            onPointerDownCapture={handleStagePointerDown}
+            onContextMenu={(e) => {
+              if (e.ctrlKey || isPanningStage) e.preventDefault();
+            }}
+            style={{
+              backgroundImage: "radial-gradient(#cbd5e1 1.25px, transparent 1.25px)",
+              backgroundSize: "20px 20px",
+              cursor: isPanningStage ? "grabbing" : isPanReady ? "grab" : undefined,
+            }}
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-[#ECEEF2]"
           >
-            <button
-              type="button"
-              title="Pan mode (Ctrl+Left-Click hold, Space+Left-Click hold, or Middle-Click drag)"
-              aria-label="Toggle Pan Mode"
-              onClick={() => setPanToolActive((p) => !p)}
-              className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-bold transition ${isPanReady ? "bg-[#2563EB] text-white" : "text-slate-700 hover:bg-slate-100"}`}
-            >
-              <Hand className="size-3.5" />
-              <span>Pan</span>
-              <span className="hidden rounded bg-black/10 px-1.5 py-0.5 font-mono text-[10px] sm:inline">Ctrl+Drag</span>
-            </button>
-            <span className="h-4 w-px bg-slate-200" />
-            <button
-              type="button"
-              title="Zoom out"
-              aria-label="Zoom out"
-              onClick={() => stepZoom(-0.1)}
-              className="flex size-7 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100"
-            >
-              <Minus className="size-3.5" />
-            </button>
-            <span className="min-w-12 text-center font-mono text-xs font-extrabold text-[#111827]">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              title="Zoom in"
-              aria-label="Zoom in"
-              onClick={() => stepZoom(0.1)}
-              className="flex size-7 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100"
-            >
-              <Plus className="size-3.5" />
-            </button>
-            <span className="h-4 w-px bg-slate-200" />
-            <button
-              type="button"
-              title="Center website preview & reset zoom to 100%"
-              aria-label="Center website preview"
-              onClick={handleCenterCanvas}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-[#F4F5F7] px-2.5 py-1 text-xs font-extrabold text-[#111827] transition hover:border-[#111827] hover:bg-blue-50 hover:text-[#2563EB]"
-            >
-              <LocateFixed className="size-3.5 text-[#2563EB]" />
-              <span>Center</span>
-            </button>
-          </div>
 
-          <div className="flex min-h-full min-w-full items-start justify-center px-16 pt-6 pb-20">
-            <div
-              ref={previewCardRef}
-              style={{
-                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-                transformOrigin: "top center",
-              }}
-              className={`overflow-hidden rounded-2xl border-2 border-[#111827] bg-white shadow-[6px_6px_0px_#111827] ${isPanningStage ? "" : "transition-transform duration-150 ease-out"} ${viewport === "mobile" ? "@container w-full max-w-[420px]" : "@container w-full max-w-[1120px]"}`}
-              data-viewport={viewport}
-            >
-              <div className="flex h-9 items-center justify-between border-b-2 border-[#111827] bg-white px-4">
-                <div className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-[#2563EB]" /><span className="size-2.5 rounded-full bg-[#F59E0B]" /><span className="size-2.5 rounded-full bg-[#EF4444]" /></div>
-                <span className="rounded-md border border-slate-200 bg-[#F4F5F7] px-3 py-0.5 text-[11px] font-semibold text-slate-600">{siteTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "preview"}.html</span>
-                <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">{viewport}</span>
-              </div>
+            <div className="flex min-h-0 flex-1 items-start justify-center px-12 pt-6 pb-8">
+              <div
+                ref={previewCardRef}
+                style={{
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                  transformOrigin: "top center",
+                }}
+                className={`overflow-hidden rounded-2xl border-2 border-[#111827] bg-white shadow-[6px_6px_0px_#111827] ${isPanningStage ? "" : "transition-transform duration-150 ease-out"} ${viewport === "mobile" ? "@container w-full max-w-[420px]" : "@container w-full max-w-[1120px]"}`}
+                data-viewport={viewport}
+              >
+                <div className="flex h-9 items-center justify-between border-b-2 border-[#111827] bg-white px-4">
+                  <div className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-[#2563EB]" /><span className="size-2.5 rounded-full bg-[#F59E0B]" /><span className="size-2.5 rounded-full bg-[#EF4444]" /></div>
+                  <span className="rounded-md border border-slate-200 bg-[#F4F5F7] px-3 py-0.5 text-[11px] font-semibold text-slate-600">{siteTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "preview"}.html</span>
+                  <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">{viewport}</span>
+                </div>
 
-              {sections.map((sec, secIdx) => {
-                const Comp = SECTION_REGISTRY[sec.type]?.component;
-                if (!Comp) return null;
-                const isSelected = selectedId === sec.id;
-                const anchorId = getSectionAnchorId(sec, secIdx);
-                return (
-                  <div key={sec.id} id={anchorId} data-section-anchor={anchorId} data-lb-section-id={sec.id} onClickCapture={(e) => {
-                    if (suppressNextClickRef.current || e.ctrlKey) {
-                      e.stopPropagation();
-                      e.preventDefault();
-                    }
-                  }} onClick={(e) => {
-                    if (suppressNextClickRef.current || e.ctrlKey) return;
-                    const clickable = e.target.closest?.('a, button[type="button"], button:not([type="submit"])');
-                    if (clickable && !clickable.closest("[data-lb-builder-ui]")) {
-                      const labelText = (clickable.textContent || "").trim().toLowerCase();
-                      const matchedBtnKey = Object.entries(sec.props || {}).find(([k, v]) => isButtonPropKey(k) && typeof v === "string" && v.trim() && labelText.includes(v.trim().toLowerCase()))?.[0];
-                      if (matchedBtnKey) runConfiguredButtonAction(e, sec.props, matchedBtnKey, sections);
-                      else {
-                        const anchor = e.target.closest?.('a[href^="#"]');
-                        if (anchor) {
-                          const rawHref = (anchor.getAttribute("href") || "").trim();
-                          const cleanId = rawHref.replace(/^#/, "");
-                          if (cleanId === "top") { e.preventDefault(); window.scrollTo({ top: 0, behavior: "smooth" }); }
-                          else if (cleanId) {
-                            const targetEl = document.getElementById(cleanId) || document.querySelector(`[data-section-anchor="${cleanId}"]`) || document.querySelector(`[data-lb-section-id="${cleanId}"]`);
-                            if (targetEl) { e.preventDefault(); targetEl.scrollIntoView({ behavior: "smooth", block: "start" }); }
-                            else scrollToContact(e, rawHref);
+                {sections.map((sec, secIdx) => {
+                  const Comp = SECTION_REGISTRY[sec.type]?.component;
+                  if (!Comp) return null;
+                  const isSelected = selectedId === sec.id;
+                  const anchorId = getSectionAnchorId(sec, secIdx);
+                  return (
+                    <div key={sec.id} id={anchorId} data-section-anchor={anchorId} data-lb-section-id={sec.id} onClickCapture={(e) => {
+                      if (suppressNextClickRef.current || e.ctrlKey) {
+                        e.stopPropagation();
+                        e.preventDefault();
+                      }
+                    }} onClick={(e) => {
+                      if (suppressNextClickRef.current || e.ctrlKey) return;
+                      const clickable = e.target.closest?.('a, button[type="button"], button:not([type="submit"])');
+                      if (clickable && !clickable.closest("[data-lb-builder-ui]")) {
+                        const labelText = (clickable.textContent || "").trim().toLowerCase();
+                        const matchedBtnKey = Object.entries(sec.props || {}).find(([k, v]) => isButtonPropKey(k) && typeof v === "string" && v.trim() && labelText.includes(v.trim().toLowerCase()))?.[0];
+                        if (matchedBtnKey) runConfiguredButtonAction(e, sec.props, matchedBtnKey, sections);
+                        else {
+                          const anchor = e.target.closest?.('a[href^="#"]');
+                          if (anchor) {
+                            const rawHref = (anchor.getAttribute("href") || "").trim();
+                            const cleanId = rawHref.replace(/^#/, "");
+                            if (cleanId === "top") { e.preventDefault(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+                            else if (cleanId) {
+                              const targetEl = document.getElementById(cleanId) || document.querySelector(`[data-section-anchor="${cleanId}"]`) || document.querySelector(`[data-lb-section-id="${cleanId}"]`);
+                              if (targetEl) { e.preventDefault(); targetEl.scrollIntoView({ behavior: "smooth", block: "start" }); }
+                              else scrollToContact(e, rawHref);
+                            }
                           }
                         }
                       }
-                    }
-                    setSelectedId(sec.id);
-                  }} className={`relative transition-all ${isSelected ? "ring-3 ring-[#2563EB] ring-inset" : ""}`}>
-                    <div className="absolute top-3 right-3 z-30 flex gap-1.5">
-                      <button type="button" onClick={(e) => { e.stopPropagation(); setReplayMap((m) => ({ ...m, [sec.id]: (m[sec.id] || 0) + 1 })); }} className="inline-flex items-center gap-1 rounded-lg border-2 border-[#111827] bg-white px-2.5 py-1 text-xs font-bold text-[#111827] shadow-[2px_2px_0px_#111827] transition hover:bg-[#F59E0B]"><Play className="size-3 fill-current" />Replay</button>
+                      setSelectedId(sec.id);
+                    }} className={`relative transition-all ${isSelected ? "ring-3 ring-[#2563EB] ring-inset" : ""}`}>
+                      <div className="absolute top-3 right-3 z-30 flex gap-1.5">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setReplayMap((m) => ({ ...m, [sec.id]: (m[sec.id] || 0) + 1 })); }} className="inline-flex items-center gap-1 rounded-lg border-2 border-[#111827] bg-white px-2.5 py-1 text-xs font-bold text-[#111827] shadow-[2px_2px_0px_#111827] transition hover:bg-[#F59E0B]"><Play className="size-3 fill-current" />Replay</button>
+                      </div>
+                      <StyledSectionWrapper props={sec.props} anchorId={anchorId}>
+                        <Comp {...sec.props} hideFloatingToolbar={true} replayKey={replayMap[sec.id] || 0} selectedElementId={selectedId === sec.id ? selectedCanvasElId : null} selectedElementIds={selectedId === sec.id ? selectedCanvasElIds : []} activeColorTarget={selectedId === sec.id ? colorPickerTarget : null} onOpenColorPicker={(targetKey) => { setSelectedId(sec.id); setColorPickerTarget((prev) => (prev === targetKey ? null : targetKey)); }} onSelectElement={(elId) => { setSelectedId(sec.id); setSelectedCanvasElId(elId); }} onSelectElements={(ids) => { setSelectedId(sec.id); setSelectedCanvasElIds(ids); }} onUpdateProps={(patch) => updateProps(sec.id, patch)} />
+                      </StyledSectionWrapper>
                     </div>
-                    <StyledSectionWrapper props={sec.props} anchorId={anchorId}>
-                      <Comp {...sec.props} replayKey={replayMap[sec.id] || 0} selectedElementId={selectedId === sec.id ? selectedCanvasElId : null} selectedElementIds={selectedId === sec.id ? selectedCanvasElIds : []} activeColorTarget={selectedId === sec.id ? colorPickerTarget : null} onOpenColorPicker={(targetKey) => { setSelectedId(sec.id); setColorPickerTarget((prev) => (prev === targetKey ? null : targetKey)); }} onSelectElement={(elId) => { setSelectedId(sec.id); setSelectedCanvasElId(elId); }} onSelectElements={(ids) => { setSelectedId(sec.id); setSelectedCanvasElIds(ids); }} onUpdateProps={(patch) => updateProps(sec.id, patch)} />
-                    </StyledSectionWrapper>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        </main>
+          </main>
+
+          {activeCanvasEl && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-5 z-40 flex justify-center px-3">
+              <div
+                data-lb-stage-hud="true"
+                onPointerDownCapture={(e) => e.stopPropagation()}
+                className="pointer-events-auto relative flex w-fit max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border-2 border-[#111827] bg-white px-3.5 py-1.5 text-xs font-bold text-[#111827] shadow-[3px_3px_0px_#111827]"
+              >
+                {pillPopover === "curve" && isTextCanvasEl && (
+                  <div className="absolute bottom-full left-1/2 mb-2.5 w-52 -translate-x-1/2 space-y-2 rounded-2xl border-2 border-[#111827] bg-white p-3 text-xs shadow-[3px_3px_0px_#111827]">
+                    <div className="flex items-center justify-between">
+                      <span className="font-extrabold text-[#111827]">Curve</span>
+                      <span className="font-mono text-[11px] font-bold text-[#2563EB]">{(Number(activeCanvasEl.curveAmount ?? activeCanvasEl.textCurve)) || 0}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="-100"
+                      max="100"
+                      value={(Number(activeCanvasEl.curveAmount ?? activeCanvasEl.textCurve)) || 0}
+                      onChange={(e) => patchCanvasEl(activeCanvasEl.id, { curveAmount: Number(e.target.value), textCurve: Number(e.target.value) })}
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </div>
+                )}
+
+                {pillPopover === "spacing" && isTextCanvasEl && (
+                  <div className="absolute bottom-full left-1/2 mb-2.5 w-60 -translate-x-1/2 space-y-2.5 rounded-2xl border-2 border-[#111827] bg-white p-3 text-xs shadow-[3px_3px_0px_#111827]">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-[#111827]">Letter spacing</span>
+                        <span className="font-mono text-[11px] font-bold text-[#2563EB]">{Number(activeCanvasEl.letterSpacing) || 0}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="-4"
+                        max="20"
+                        step="0.5"
+                        value={Number(activeCanvasEl.letterSpacing) || 0}
+                        onChange={(e) => patchCanvasEl(activeCanvasEl.id, { letterSpacing: Number(e.target.value) })}
+                        className="w-full accent-[#2563EB]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-[#111827]">Line spacing</span>
+                        <span className="font-mono text-[11px] font-bold text-[#2563EB]">{Number(activeCanvasEl.lineHeight) || 1.2}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.8"
+                        max="2.5"
+                        step="0.1"
+                        value={Number(activeCanvasEl.lineHeight) || 1.2}
+                        onChange={(e) => patchCanvasEl(activeCanvasEl.id, { lineHeight: Number(e.target.value) })}
+                        className="w-full accent-[#2563EB]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {pillPopover === "border" && !isTextCanvasEl && (
+                  <div className="absolute bottom-full left-1/2 mb-2.5 w-64 -translate-x-1/2 space-y-3 rounded-2xl border-2 border-[#111827] bg-white p-3.5 text-xs shadow-[3px_3px_0px_#111827]">
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <button
+                        type="button"
+                        title="No border"
+                        onClick={() => patchCanvasEl(activeCanvasEl.id, { borderStyle: "none", borderWidth: 0 })}
+                        className={`flex h-9 items-center justify-center rounded-lg border text-xs font-extrabold transition ${activeBorderStyle === "none" ? "border-[#2563EB] bg-blue-50 text-[#2563EB]" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        ?
+                      </button>
+                      <button
+                        type="button"
+                        title="Solid border"
+                        onClick={() => patchCanvasEl(activeCanvasEl.id, { borderStyle: "solid", borderWidth: activeStrokeWeight > 0 ? activeStrokeWeight : 2 })}
+                        className={`flex h-9 items-center justify-center rounded-lg border transition ${activeBorderStyle === "solid" ? "border-[#2563EB] bg-blue-50 text-[#2563EB]" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        <span className="h-0.5 w-6 bg-current" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Dashed border"
+                        onClick={() => patchCanvasEl(activeCanvasEl.id, { borderStyle: "dashed", borderWidth: activeStrokeWeight > 0 ? activeStrokeWeight : 2 })}
+                        className={`flex h-9 items-center justify-center rounded-lg border transition ${activeBorderStyle === "dashed" ? "border-[#2563EB] bg-blue-50 text-[#2563EB]" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        <span className="h-0.5 w-6 border-t-2 border-dashed border-current" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Dotted border"
+                        onClick={() => patchCanvasEl(activeCanvasEl.id, { borderStyle: "dotted", borderWidth: activeStrokeWeight > 0 ? activeStrokeWeight : 2 })}
+                        className={`flex h-9 items-center justify-center rounded-lg border transition ${activeBorderStyle === "dotted" ? "border-[#2563EB] bg-blue-50 text-[#2563EB]" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        <span className="h-0.5 w-6 border-t-2 border-dotted border-current" />
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700">Stroke weight</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="24"
+                          value={activeStrokeWeight}
+                          onChange={(e) => {
+                            const w = Math.max(0, Math.min(24, Number(e.target.value) || 0));
+                            patchCanvasEl(activeCanvasEl.id, {
+                              borderWidth: w,
+                              borderStyle: w === 0 ? "none" : activeBorderStyle === "none" ? "solid" : activeBorderStyle,
+                            });
+                          }}
+                          className="w-14 rounded-lg border border-slate-300 bg-[#F4F5F7] px-2 py-1 text-center font-mono text-xs font-extrabold text-[#111827]"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="24"
+                        value={activeStrokeWeight}
+                        onChange={(e) => {
+                          const w = Number(e.target.value);
+                          patchCanvasEl(activeCanvasEl.id, {
+                            borderWidth: w,
+                            borderStyle: w === 0 ? "none" : activeBorderStyle === "none" ? "solid" : activeBorderStyle,
+                          });
+                        }}
+                        className="w-full accent-[#111827]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {pillPopover === "corner" && !isTextCanvasEl && (
+                  <div className="absolute bottom-full left-1/2 mb-2.5 w-64 -translate-x-1/2 space-y-3 rounded-2xl border-2 border-[#111827] bg-white p-3.5 text-xs shadow-[3px_3px_0px_#111827]">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700">Corner rounding</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={activeCornerRadius}
+                          onChange={(e) => patchCanvasEl(activeCanvasEl.id, { radius: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+                          className="w-14 rounded-lg border border-slate-300 bg-[#F4F5F7] px-2 py-1 text-center font-mono text-xs font-extrabold text-[#111827]"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={activeCornerRadius}
+                        onChange={(e) => patchCanvasEl(activeCanvasEl.id, { radius: Number(e.target.value) })}
+                        className="w-full accent-[#111827]"
+                      />
+                    </div>
+                    <div className="space-y-1.5 border-t border-slate-200 pt-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700">Sides</span>
+                        <input
+                          type="number"
+                          min="3"
+                          max="12"
+                          value={activeSides}
+                          onChange={(e) => patchCanvasEl(activeCanvasEl.id, { sides: Math.max(3, Math.min(12, Number(e.target.value) || 4)) })}
+                          className="w-14 rounded-lg border border-slate-300 bg-[#F4F5F7] px-2 py-1 text-center font-mono text-xs font-extrabold text-[#111827]"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min="3"
+                        max="12"
+                        value={activeSides}
+                        onChange={(e) => patchCanvasEl(activeCanvasEl.id, { sides: Number(e.target.value) })}
+                        className="w-full accent-[#111827]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {pillPopover === "transparency" && (
+                  <div className="absolute right-0 bottom-full mb-2.5 w-56 space-y-2 rounded-2xl border-2 border-[#111827] bg-white p-3 text-xs shadow-[3px_3px_0px_#111827]">
+                    <div className="flex items-center justify-between">
+                      <span className="font-extrabold text-[#111827]">Transparency</span>
+                      <span className="font-mono text-[11px] font-bold text-[#2563EB]">
+                        {Math.round((1 - (activeCanvasEl.opacity ?? 1)) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={Math.round((1 - (activeCanvasEl.opacity ?? 1)) * 100)}
+                      onChange={(e) => {
+                        const pct = Number(e.target.value);
+                        patchCanvasEl(activeCanvasEl.id, { opacity: Math.max(0, Math.min(1, 1 - pct / 100)) });
+                      }}
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </div>
+                )}
+
+                {isTextCanvasEl ? (
+                  <>
+                    <select
+                      aria-label="Object Font"
+                      value={activeCanvasEl.fontFamily || ""}
+                      onChange={(e) => patchCanvasEl(activeCanvasEl.id, { fontFamily: e.target.value })}
+                      className="rounded-full border border-slate-300 bg-[#F4F5F7] px-2.5 py-1 text-xs font-semibold text-[#111827] focus:border-[#2563EB] focus:outline-none"
+                    >
+                      {GOOGLE_FONTS.map((f) => (
+                        <option key={f.label} value={f.value}>{f.label}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      aria-label="Decrease font size"
+                      onClick={() => patchCanvasEl(activeCanvasEl.id, { fontSize: Math.max(10, (Number(activeCanvasEl.fontSize) || 28) - 2) })}
+                      className="flex size-7 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100"
+                    >
+                      <Minus className="size-3.5" />
+                    </button>
+                    <span className="min-w-7 text-center font-mono text-xs font-extrabold text-[#111827]">
+                      {Number(activeCanvasEl.fontSize) || 28}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase font size"
+                      onClick={() => patchCanvasEl(activeCanvasEl.id, { fontSize: Math.min(160, (Number(activeCanvasEl.fontSize) || 28) + 2) })}
+                      className="flex size-7 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100"
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                    <span className="h-4 w-px bg-slate-200" />
+                    <button
+                      type="button"
+                      title="Text color"
+                      onClick={() => setColorPickerTarget((prev) => (prev === "textColor" ? null : "textColor"))}
+                      className={`flex size-7 items-center justify-center rounded-full border transition ${colorPickerTarget === "textColor" ? "border-[#2563EB] ring-2 ring-[#2563EB]/40" : "border-slate-300 hover:border-[#111827]"}`}
+                    >
+                      <span
+                        className="size-4 rounded-full border border-slate-300"
+                        style={{ backgroundColor: activeCanvasEl.textColor || "#111827" }}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      title="Bold"
+                      onClick={() => patchCanvasEl(activeCanvasEl.id, { fontWeight: activeCanvasEl.fontWeight === "700" || activeCanvasEl.fontWeight === "bold" ? "400" : "700" })}
+                      className={`flex size-7 items-center justify-center rounded-full text-xs font-extrabold transition ${activeCanvasEl.fontWeight === "700" || activeCanvasEl.fontWeight === "bold" ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      B
+                    </button>
+                    <button
+                      type="button"
+                      title="Italic"
+                      onClick={() => patchCanvasEl(activeCanvasEl.id, { fontStyle: activeCanvasEl.fontStyle === "italic" ? "normal" : "italic" })}
+                      className={`flex size-7 items-center justify-center rounded-full font-serif text-xs italic transition ${activeCanvasEl.fontStyle === "italic" ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      I
+                    </button>
+                    <button
+                      type="button"
+                      title="Underline"
+                      onClick={() => { const cur = String(activeCanvasEl.textDecoration || ""); const has = cur.includes("underline"); const next = has ? cur.replace(/\bunderline\b/g, "").trim().replace(/\s+/g, " ") : `${cur} underline`.trim(); patchCanvasEl(activeCanvasEl.id, { textDecoration: next || "none" }); }}
+                      className={`flex size-7 items-center justify-center rounded-full transition ${Boolean(activeCanvasEl.textDecoration?.includes("underline")) ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      <Underline className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Strikethrough"
+                      onClick={() => { const cur = String(activeCanvasEl.textDecoration || ""); const has = cur.includes("line-through"); const next = has ? cur.replace(/\bline-through\b/g, "").trim().replace(/\s+/g, " ") : `${cur} line-through`.trim(); patchCanvasEl(activeCanvasEl.id, { textDecoration: next || "none" }); }}
+                      className={`flex size-7 items-center justify-center rounded-full transition ${Boolean(activeCanvasEl.textDecoration?.includes("line-through")) ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      <Strikethrough className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Text case"
+                      onClick={() => cycleTextCase(activeCanvasEl)}
+                      className={`flex size-7 items-center justify-center rounded-full text-[11px] font-extrabold transition ${activeCanvasEl.textCase && activeCanvasEl.textCase !== "none" ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      aA
+                    </button>
+                    <span className="h-4 w-px bg-slate-200" />
+                    <div className="flex items-center gap-0.5 rounded-full bg-[#F4F5F7] p-0.5">
+                      <button
+                        type="button"
+                        title="Align left"
+                        onClick={() => patchCanvasEl(activeCanvasEl.id, { textAlign: "left" })}
+                        className={`flex size-6 items-center justify-center rounded-full transition ${(activeCanvasEl.textAlign || "left") === "left" ? "bg-[#2563EB] text-white" : "text-slate-700 hover:bg-white"}`}
+                      >
+                        <AlignLeft className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align center"
+                        onClick={() => patchCanvasEl(activeCanvasEl.id, { textAlign: "center" })}
+                        className={`flex size-6 items-center justify-center rounded-full transition ${activeCanvasEl.textAlign === "center" ? "bg-[#2563EB] text-white" : "text-slate-700 hover:bg-white"}`}
+                      >
+                        <AlignCenter className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align right"
+                        onClick={() => patchCanvasEl(activeCanvasEl.id, { textAlign: "right" })}
+                        className={`flex size-6 items-center justify-center rounded-full transition ${activeCanvasEl.textAlign === "right" ? "bg-[#2563EB] text-white" : "text-slate-700 hover:bg-white"}`}
+                      >
+                        <AlignRight className="size-3.5" />
+                      </button>
+                    </div>
+                    <span className="h-4 w-px bg-slate-200" />
+                    <button
+                      type="button"
+                      title="Curve"
+                      onClick={() => setPillPopover((p) => (p === "curve" ? null : "curve"))}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition ${pillPopover === "curve" ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      <span>Curve</span>
+                    </button>
+                    <button
+                      type="button"
+                      title="Spacing"
+                      onClick={() => setPillPopover((p) => (p === "spacing" ? null : "spacing"))}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition ${pillPopover === "spacing" ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      <MoveHorizontal className="size-3.5" />
+                      <span>Spacing</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="px-1.5 text-xs font-bold text-[#111827]">Edit</span>
+                    <button
+                      type="button"
+                      title="Object color"
+                      onClick={() => setColorPickerTarget((prev) => (prev === "fillColor" ? null : "fillColor"))}
+                      className={`flex size-7 items-center justify-center rounded-full border transition ${colorPickerTarget === "fillColor" ? "border-[#2563EB] ring-2 ring-[#2563EB]/40" : "border-slate-300 hover:border-[#111827]"}`}
+                    >
+                      <span
+                        className="size-4 rounded-full border border-slate-300"
+                        style={{
+                          backgroundColor:
+                            activeCanvasEl.fillColor && activeCanvasEl.fillColor !== "transparent"
+                              ? activeCanvasEl.fillColor
+                              : "#2563EB",
+                        }}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      title="Border & stroke weight"
+                      aria-label="Border & stroke weight"
+                      onClick={() => setPillPopover((p) => (p === "border" ? null : "border"))}
+                      className={`flex size-7 items-center justify-center rounded-full transition ${pillPopover === "border" ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      <Square className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Corner rounding & sides"
+                      aria-label="Corner rounding & sides"
+                      onClick={() => setPillPopover((p) => (p === "corner" ? null : "corner"))}
+                      className={`flex size-7 items-center justify-center rounded-full transition ${pillPopover === "corner" ? "bg-[#2563EB] text-white" : "text-[#111827] hover:bg-slate-100"}`}
+                    >
+                      <CornerUpLeft className="size-3.5" />
+                    </button>
+                  </>
+                )}
+
+                <span className="h-4 w-px bg-slate-200" />
+                <button
+                  type="button"
+                  title="Transparency"
+                  aria-label="Transparency"
+                  onClick={() => setPillPopover((p) => (p === "transparency" ? null : "transparency"))}
+                  style={{
+                    backgroundImage: "linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)",
+                    backgroundSize: "8px 8px",
+                    backgroundPosition: "0 0, 0 4px, 4px -4px, -4px 0",
+                  }}
+                  className={`size-6 rounded-full border transition ${pillPopover === "transparency" ? "border-[#2563EB] ring-2 ring-[#2563EB]" : "border-slate-300 hover:border-[#111827]"}`}
+                />
+                <span className="h-4 w-px bg-slate-200" />
+                <button
+                  type="button"
+                  title="Delete selected object"
+                  onClick={() => removeCanvasEl(activeCanvasEl.id)}
+                  className="flex size-7 items-center justify-center rounded-full text-[#EF4444] transition hover:bg-red-50"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
         <aside className="relative z-30 w-80 shrink-0 overflow-y-auto border-l-2 border-[#111827] bg-white p-4">
           {renderRightColorDrawer()}
@@ -875,20 +1309,13 @@ export default function App() {
                 </div>
               )}
 
-              {selected.type === "blank_canvas" && (() => {
-                const els = Array.isArray(selected.props.elements) ? selected.props.elements : [];
-                const activeEl = els.find((item) => item.id === selectedCanvasElId) || null;
-                const patchEl = (elId, patch) => updateProps(selected.id, { elements: els.map((item) => (item.id === elId ? { ...item, ...patch } : item)) });
-                const removeEl = (elId) => { updateProps(selected.id, { elements: els.filter((item) => item.id !== elId) }); if (selectedCanvasElId === elId) setSelectedCanvasElId(null); };
-
-                return activeEl ? (
-                  <div className="space-y-2 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-3">
-                    <div className="flex items-center justify-between"><span className="text-[11px] font-extrabold text-[#2563EB] uppercase">Selected {activeEl.kind || "text"}</span><button type="button" onClick={() => removeEl(activeEl.id)} className="text-[11px] font-bold text-[#EF4444]">Delete</button></div>
-                    {(activeEl.kind || "text") === "text" && <p className="rounded border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-600">Double-click the text directly on the canvas to edit.</p>}
-                    {(activeEl.kind || "text") === "image" && <input type="text" placeholder="Paste image URL" value={activeEl.image || ""} onChange={(e) => patchEl(activeEl.id, { image: e.target.value })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]" />}
-                  </div>
-                ) : null;
-              })()}
+              {selected.type === "blank_canvas" && activeCanvasEl && (
+                <div className="space-y-2 rounded-xl border-2 border-[#111827] bg-[#F4F5F7] p-3">
+                  <div className="flex items-center justify-between"><span className="text-[11px] font-extrabold text-[#2563EB] uppercase">Selected {activeCanvasEl.kind || "text"}</span><button type="button" onClick={() => removeCanvasEl(activeCanvasEl.id)} className="text-[11px] font-bold text-[#EF4444]">Delete</button></div>
+                  {(activeCanvasEl.kind || "text") === "text" && <p className="rounded border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-600">Double-click the text directly on the canvas to edit.</p>}
+                  {(activeCanvasEl.kind || "text") === "image" && <input type="text" placeholder="Paste image URL" value={activeCanvasEl.image || ""} onChange={(e) => patchCanvasEl(activeCanvasEl.id, { image: e.target.value })} className="w-full rounded border border-[#111827] bg-white px-2 py-1 text-xs text-[#111827]" />}
+                </div>
+              )}
 
               <div className="space-y-2 border-t-2 border-slate-200 pt-3">
                 <p className="text-xs font-extrabold text-[#111827] uppercase">Section Background</p>

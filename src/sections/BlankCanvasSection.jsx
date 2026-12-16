@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Minus, Plus, Strikethrough, Underline } from "lucide-react";
 
 const RESIZE_HANDLES = [
@@ -14,7 +14,6 @@ const RESIZE_HANDLES = [
 
 const SNAP_PX_THRESHOLD = 10;
 const FONT_OPTIONS = ["Canva Sans", "Inter, sans-serif", "Plus Jakarta Sans, sans-serif", "Poppins, sans-serif", "Georgia, serif", "JetBrains Mono, monospace"];
-const SHAPE_SIDES_MAP = { triangle: 3, rect: 4, diamond: 4 };
 
 function clampPct(val, max = 96) {
   return Math.max(0, Math.min(max, Math.round(val * 100) / 100));
@@ -49,32 +48,41 @@ function buildShapeClipData(kind, widthPx, heightPx, radius = 14, dashArray = un
   const h = Math.max(14, heightPx);
   if (kind === "circle") {
     return {
-      clipPath: "ellipse(50% 50% at 50% 50%)",
-      svgRender: (fill, stroke, strokeW, dash) => (
-        <svg viewBox={`0 0 ${w} ${h}`} className="h-full w-full overflow-visible" preserveAspectRatio="none">
-          <ellipse cx={w / 2} cy={h / 2} rx={Math.max(4, w / 2 - 1)} ry={Math.max(4, h / 2 - 1)} fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} vectorEffect="non-scaling-stroke" />
-        </svg>
-      ),
+      clipPath: undefined,
+      svgRender: (fill, stroke, strokeW, dash) => {
+        const pad = Math.min(Math.min(w, h) * 0.35, Math.max(1, (Number(strokeW) || 0) / 2 + 1));
+        return (
+          <svg viewBox={`0 0 ${w} ${h}`} className="h-full w-full overflow-visible" preserveAspectRatio="none">
+            <ellipse cx={w / 2} cy={h / 2} rx={Math.max(2, w / 2 - pad)} ry={Math.max(2, h / 2 - pad)} fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} vectorEffect="non-scaling-stroke" />
+          </svg>
+        );
+      },
     };
   }
   if (kind === "triangle") {
     return {
-      clipPath: "polygon(50% 2%, 98% 98%, 2% 98%)",
-      svgRender: (fill, stroke, strokeW, dash) => (
-        <svg viewBox={`0 0 ${w} ${h}`} className="h-full w-full overflow-visible" preserveAspectRatio="none">
-          <polygon points={`${w / 2},2 ${w - 2},${h - 2} 2,${h - 2}`} fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-        </svg>
-      ),
+      clipPath: undefined,
+      svgRender: (fill, stroke, strokeW, dash) => {
+        const pad = Math.min(Math.min(w, h) * 0.35, Math.max(2, (Number(strokeW) || 0) / 2 + 1));
+        return (
+          <svg viewBox={`0 0 ${w} ${h}`} className="h-full w-full overflow-visible" preserveAspectRatio="none">
+            <polygon points={`${w / 2},${pad} ${w - pad},${h - pad} ${pad},${h - pad}`} fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+        );
+      },
     };
   }
   if (kind === "diamond") {
     return {
-      clipPath: "polygon(50% 2%, 98% 50%, 50% 98%, 2% 50%)",
-      svgRender: (fill, stroke, strokeW, dash) => (
-        <svg viewBox={`0 0 ${w} ${h}`} className="h-full w-full overflow-visible" preserveAspectRatio="none">
-          <polygon points={`${w / 2},2 ${w - 2},${h / 2} ${w / 2},${h - 2} 2,${h / 2}`} fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-        </svg>
-      ),
+      clipPath: undefined,
+      svgRender: (fill, stroke, strokeW, dash) => {
+        const pad = Math.min(Math.min(w, h) * 0.35, Math.max(2, (Number(strokeW) || 0) / 2 + 1));
+        return (
+          <svg viewBox={`0 0 ${w} ${h}`} className="h-full w-full overflow-visible" preserveAspectRatio="none">
+            <polygon points={`${w / 2},${pad} ${w - pad},${h / 2} ${w / 2},${h - pad} ${pad},${h / 2}`} fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+        );
+      },
     };
   }
   const maxR = Math.min(w, h) / 2;
@@ -137,39 +145,44 @@ function CurvedTextSvg({ id, text, widthPx, fontSizePx, curveAmount, textColor, 
   );
 }
 
-export function BlankCanvasSection({ bgColor = "#ffffff", bgImage = "", elements = [], selectedElementId = null, selectedElementIds = [], activeColorTarget = null, onOpenColorPicker, onSelectElement, onSelectElements, onUpdateProps }) {
+export function BlankCanvasSection({ bgColor = "#ffffff", bgImage = "", elements = [], selectedElementId = null, selectedElementIds = [], activeColorTarget = null, onOpenColorPicker, onSelectElement, onSelectElements, onUpdateProps, hideFloatingToolbar = false }) {
+  const items = Array.isArray(elements) ? elements : [];
+  const activeIds = Array.isArray(selectedElementIds) && selectedElementIds.length > 0
+    ? selectedElementIds
+    : selectedElementId
+    ? [selectedElementId]
+    : [];
+  const primarySelected = items.find((it) => it.id === selectedElementId) || items.find((it) => activeIds.includes(it.id)) || null;
+
   const canvasRef = useRef(null);
   const editableRefs = useRef({});
   const cancelEditRef = useRef(false);
+  const historyRef = useRef({ past: [], future: [], lastSerialized: "" });
+
+  const [editingId, setEditingId] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
   const [dropTargetShapeId, setDropTargetShapeId] = useState(null);
   const [resizingState, setResizingState] = useState(null);
-  const [editingId, setEditingId] = useState(null);
   const [guides, setGuides] = useState({ xPct: null, yPct: null });
   const [openPopover, setOpenPopover] = useState(null);
-  const historyRef = useRef({ past: [], future: [], lastSerialized: "" });
 
-  const items = Array.isArray(elements) ? elements : [];
-  const activeIds = Array.isArray(selectedElementIds) && selectedElementIds.length > 0 ? selectedElementIds : selectedElementId ? [selectedElementId] : [];
-  const primarySelected = items.find((el) => el.id === selectedElementId) || items.find((el) => el.id === activeIds[0]) || null;
-
-  useEffect(() => { setOpenPopover(null); }, [selectedElementId, selectedElementIds]);
+  useEffect(() => {
+    setOpenPopover(null);
+  }, [selectedElementId, selectedElementIds]);
 
   useEffect(() => {
     if (!editingId) return;
     const node = editableRefs.current[editingId];
     if (!node) return;
-    cancelEditRef.current = false;
-    requestAnimationFrame(() => {
-      node.focus();
+    node.focus();
+    const sel = window.getSelection();
+    if (sel && node.childNodes.length > 0) {
       const range = document.createRange();
       range.selectNodeContents(node);
-      const sel = window.getSelection();
-      if (sel) {
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }
-    });
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
   }, [editingId]);
 
   useEffect(() => {
@@ -422,191 +435,11 @@ export function BlankCanvasSection({ bgColor = "#ffffff", bgImage = "", elements
     window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
   };
 
-  const renderTopContextualToolbar = () => {
-    if (!primarySelected) return null;
-    const pKind = primarySelected.kind || "text";
-    const isTextToolbar = pKind === "text" && activeIds.length <= 1;
-    const fontFamilyVal = primarySelected.fontFamily || "Canva Sans";
-    const fontSizeVal = Number(primarySelected.fontSize) || 28;
-    const textColorVal = primarySelected.textColor || "#111827";
-    const isBold = primarySelected.fontWeight !== "normal" && primarySelected.fontWeight !== 400;
-    const isItalic = primarySelected.fontStyle === "italic";
-    const isUnderline = Boolean(primarySelected.textDecoration?.includes("underline"));
-    const isStrike = Boolean(primarySelected.textDecoration?.includes("line-through"));
-    const isUppercase = primarySelected.textTransform === "uppercase";
-    const textAlignVal = primarySelected.textAlign || "left";
-    const letterSpacingVal = Number(primarySelected.letterSpacing ?? 0);
-    const lineHeightVal = Number(primarySelected.lineHeight ?? 1.4);
-    const verticalAlignVal = primarySelected.verticalAlign || "middle";
-    const curveAmountVal = Number(primarySelected.curveAmount ?? 0);
-    const fillColorVal = primarySelected.fillColor && primarySelected.fillColor !== "transparent" ? primarySelected.fillColor : "#2563EB";
-    const borderStyleVal = primarySelected.borderStyle || (primarySelected.borderColor && primarySelected.borderColor !== "transparent" ? "solid" : "none");
-    const borderWidthVal = Number(primarySelected.borderWidth ?? 2);
-    const radiusVal = Number(primarySelected.radius ?? 14);
-    const opacityPct = Math.round((Number.isFinite(Number(primarySelected.opacity)) ? Number(primarySelected.opacity) : 1) * 100);
-    const sidesVal = SHAPE_SIDES_MAP[pKind] ?? 4;
-
-    const toggleDecor = (token) => {
-      const tokens = String(primarySelected.textDecoration || "").split(/\s+/).filter(Boolean);
-      updateSelectedTargets({ textDecoration: (tokens.includes(token) ? tokens.filter((t) => t !== token) : [...tokens, token]).join(" ") });
-    };
-
-    const togglePopover = (name) => setOpenPopover((prev) => (prev === name ? null : name));
-
-    return (
-      <div data-lb-builder-ui="true" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} className="sticky top-3 z-40 mx-auto mb-2 flex w-fit max-w-[96%] flex-col items-center">
-        {isTextToolbar ? (
-          <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-[0_8px_24px_rgba(15,23,42,0.12)]">
-            <select aria-label="Font family" value={fontFamilyVal} onChange={(e) => updateSelectedTargets({ fontFamily: e.target.value })} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 hover:bg-slate-50 focus:border-[#7C3AED] focus:outline-none">
-              {FONT_OPTIONS.map((f) => <option key={f} value={f}>{f.split(",")[0]}</option>)}
-            </select>
-            <div className="flex h-8 items-center rounded-lg border border-slate-200 bg-white">
-              <button type="button" aria-label="Decrease font size" onClick={() => updateSelectedTargets({ fontSize: Math.max(10, fontSizeVal - 2) })} className="flex h-full w-7 items-center justify-center text-slate-600 hover:bg-slate-100"><Minus className="size-3" /></button>
-              <input type="number" aria-label="Font size" min={10} max={240} value={fontSizeVal} onChange={(e) => updateSelectedTargets({ fontSize: Math.max(10, Math.min(240, Number(e.target.value) || 16)) })} className="w-10 bg-transparent text-center text-xs font-semibold text-slate-800 focus:outline-none" />
-              <button type="button" aria-label="Increase font size" onClick={() => updateSelectedTargets({ fontSize: Math.min(240, fontSizeVal + 2) })} className="flex h-full w-7 items-center justify-center text-slate-600 hover:bg-slate-100"><Plus className="size-3" /></button>
-            </div>
-            <button type="button" title="Text Color (opens in right panel)" onClick={() => { setOpenPopover(null); onOpenColorPicker?.("textColor"); }} className={`flex h-8 items-center gap-1.5 rounded-lg px-2 transition ${activeColorTarget === "textColor" ? "bg-violet-50 ring-2 ring-[#7C3AED]" : "hover:bg-slate-100"}`}>
-              <span className="flex flex-col items-center justify-center">
-                <span className="text-xs font-extrabold leading-none text-slate-900">A</span>
-                <span style={{ backgroundColor: textColorVal }} className="mt-0.5 h-1 w-4 rounded-full border border-slate-300" />
-              </span>
-              <span style={{ backgroundColor: textColorVal }} className="size-4 rounded-full border border-slate-300 shadow-2xs" />
-            </button>
-            <span className="mx-0.5 h-5 w-px bg-slate-200" />
-            <button type="button" aria-label="Bold" onClick={() => updateSelectedTargets({ fontWeight: isBold ? 400 : 700 })} className={`flex h-8 w-8 items-center justify-center rounded-lg ${isBold ? "bg-violet-100 text-[#7C3AED]" : "text-slate-700 hover:bg-slate-100"}`}><Bold className="size-3.5" /></button>
-            <button type="button" aria-label="Italic" onClick={() => updateSelectedTargets({ fontStyle: isItalic ? "normal" : "italic" })} className={`flex h-8 w-8 items-center justify-center rounded-lg ${isItalic ? "bg-violet-100 text-[#7C3AED]" : "text-slate-700 hover:bg-slate-100"}`}><Italic className="size-3.5" /></button>
-            <button type="button" aria-label="Underline" onClick={() => toggleDecor("underline")} className={`flex h-8 w-8 items-center justify-center rounded-lg ${isUnderline ? "bg-violet-100 text-[#7C3AED]" : "text-slate-700 hover:bg-slate-100"}`}><Underline className="size-3.5" /></button>
-            <button type="button" aria-label="Strikethrough" onClick={() => toggleDecor("line-through")} className={`flex h-8 w-8 items-center justify-center rounded-lg ${isStrike ? "bg-violet-100 text-[#7C3AED]" : "text-slate-700 hover:bg-slate-100"}`}><Strikethrough className="size-3.5" /></button>
-            <button type="button" aria-label="Uppercase" onClick={() => updateSelectedTargets({ textTransform: isUppercase ? "none" : "uppercase" })} className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold ${isUppercase ? "bg-violet-100 text-[#7C3AED]" : "text-slate-700 hover:bg-slate-100"}`}>aA</button>
-            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50/70 p-0.5" role="group" aria-label="Text Alignment">
-              <button type="button" title="Align Left" aria-label="Align Left" onClick={() => updateSelectedTargets({ textAlign: "left" })} className={`flex h-7 w-7 items-center justify-center rounded-md transition ${textAlignVal === "left" ? "bg-violet-100 font-bold text-[#7C3AED]" : "text-slate-700 hover:bg-white"}`}><AlignLeft className="size-3.5" /></button>
-              <button type="button" title="Align Center" aria-label="Align Center" onClick={() => updateSelectedTargets({ textAlign: "center" })} className={`flex h-7 w-7 items-center justify-center rounded-md transition ${textAlignVal === "center" ? "bg-violet-100 font-bold text-[#7C3AED]" : "text-slate-700 hover:bg-white"}`}><AlignCenter className="size-3.5" /></button>
-              <button type="button" title="Align Right" aria-label="Align Right" onClick={() => updateSelectedTargets({ textAlign: "right" })} className={`flex h-7 w-7 items-center justify-center rounded-md transition ${textAlignVal === "right" ? "bg-violet-100 font-bold text-[#7C3AED]" : "text-slate-700 hover:bg-white"}`}><AlignRight className="size-3.5" /></button>
-            </div>
-            <button type="button" title="Curve Text Up & Down" onClick={() => togglePopover("curve")} className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold ${openPopover === "curve" || curveAmountVal !== 0 ? "bg-violet-100 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "text-slate-700 hover:bg-slate-100"}`}><span>⌒</span><span>Curve</span></button>
-            <button type="button" title="Letter & Line Spacing" onClick={() => togglePopover("spacing")} className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold ${openPopover === "spacing" ? "bg-violet-100 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "text-slate-700 hover:bg-slate-100"}`}><span>↕</span><span>Spacing</span></button>
-            <button type="button" title="Transparency" onClick={() => togglePopover("opacity")} className={`flex h-8 w-8 items-center justify-center rounded-lg ${openPopover === "opacity" ? "bg-violet-100 ring-1 ring-[#7C3AED]" : "hover:bg-slate-100"}`}>
-              <span style={{ backgroundImage: "linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)", backgroundSize: "8px 8px", backgroundPosition: "0 0, 0 4px, 4px -4px, -4px 0" }} className="size-4 rounded-sm border border-slate-300" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 shadow-[0_8px_24px_rgba(15,23,42,0.12)]">
-            <span className="px-1 font-semibold text-slate-800">Edit</span>
-            <button type="button" title="Color (opens in right panel)" onClick={() => { setOpenPopover(null); onOpenColorPicker?.("fillColor"); }} className={`flex size-7 items-center justify-center rounded-full border border-slate-300 transition ${activeColorTarget === "fillColor" ? "ring-2 ring-[#7C3AED]" : "hover:scale-105"}`} style={{ backgroundColor: fillColorVal }} />
-            <button type="button" title="Border / Stroke" onClick={() => togglePopover("stroke")} className={`flex h-8 w-8 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 ${openPopover === "stroke" ? "bg-violet-100 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "text-slate-800 hover:bg-slate-100"}`}>
-              <span className="h-[1.5px] w-4 bg-current" /><span className="h-[2.5px] w-4 bg-current" /><span className="h-[4px] w-4 rounded-xs bg-current" />
-            </button>
-            <button type="button" title="Corner Rounding & Shape" onClick={() => togglePopover("rounding")} className={`flex h-8 w-8 items-center justify-center rounded-xl ${openPopover === "rounding" ? "bg-violet-100 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "text-slate-800 hover:bg-slate-100"}`}>
-              <svg viewBox="0 0 24 24" className="h-4 w-4 stroke-current" fill="none" strokeWidth="2"><path d="M5 19V11a6 6 0 0 1 6-6h8" strokeLinecap="round" /><circle cx="5" cy="19" r="2" fill="currentColor" /><circle cx="19" cy="5" r="2" fill="currentColor" /></svg>
-            </button>
-            <button type="button" title="Transparency" onClick={() => togglePopover("opacity")} className={`flex h-8 w-8 items-center justify-center rounded-xl ${openPopover === "opacity" ? "bg-violet-100 ring-1 ring-[#7C3AED]" : "hover:bg-slate-100"}`}>
-              <span style={{ backgroundImage: "linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)", backgroundSize: "8px 8px", backgroundPosition: "0 0, 0 4px, 4px -4px, -4px 0" }} className="size-4 rounded-sm border border-slate-300" />
-            </button>
-          </div>
-        )}
-
-        {openPopover === "curve" && (
-          <div className="mt-2 w-80 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-800 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-800">Curve direction</span>
-              <span className="rounded-lg border border-slate-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800">{curveAmountVal > 0 ? `Up (+${curveAmountVal})` : curveAmountVal < 0 ? `Down (${curveAmountVal})` : "Flat (0)"}</span>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              <button type="button" onClick={() => updateSelectedTargets({ curveAmount: 65 })} className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${curveAmountVal > 0 ? "border-[#7C3AED] bg-violet-50 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>⌒ Curve Up</button>
-              <button type="button" onClick={() => updateSelectedTargets({ curveAmount: 0 })} className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${curveAmountVal === 0 ? "border-[#7C3AED] bg-violet-50 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>— Flat</button>
-              <button type="button" onClick={() => updateSelectedTargets({ curveAmount: -65 })} className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${curveAmountVal < 0 ? "border-[#7C3AED] bg-violet-50 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>⌣ Curve Down</button>
-            </div>
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-slate-600">Curve intensity</span>
-                <input type="number" min={-140} max={140} value={curveAmountVal} onChange={(e) => updateSelectedTargets({ curveAmount: Math.max(-140, Math.min(140, Number(e.target.value) || 0)) })} className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-center font-mono text-xs font-semibold text-slate-800" />
-              </div>
-              <input type="range" min={-140} max={140} step={5} value={curveAmountVal} onChange={(e) => updateSelectedTargets({ curveAmount: Number(e.target.value) })} className="w-full accent-[#7C3AED]" />
-            </div>
-          </div>
-        )}
-
-        {openPopover === "stroke" && (
-          <div className="mt-2 w-80 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-800 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
-            <div className="grid grid-cols-5 gap-1.5">
-              {[{ id: "none", preview: "⊘" }, { id: "solid", preview: "———" }, { id: "dashed", preview: "– –" }, { id: "dotted", preview: "• • •" }].map((st) => (
-                <button key={st.id} type="button" onClick={() => updateSelectedTargets({ borderStyle: st.id, borderWidth: st.id === "none" ? 0 : borderWidthVal || 2 })} className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold ${borderStyleVal === st.id ? "border-[#7C3AED] bg-violet-50 text-[#7C3AED] ring-1 ring-[#7C3AED]" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>{st.preview}</button>
-              ))}
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-700">Stroke weight</span>
-                <input type="number" min={0} max={24} value={borderWidthVal} onChange={(e) => { const w = Math.max(0, Math.min(24, Number(e.target.value) || 0)); updateSelectedTargets({ borderWidth: w, borderStyle: w > 0 && borderStyleVal === "none" ? "solid" : borderStyleVal }); }} className="w-14 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs font-semibold text-slate-800" />
-              </div>
-              <input type="range" min={0} max={24} value={borderWidthVal} onChange={(e) => { const w = Number(e.target.value); updateSelectedTargets({ borderWidth: w, borderStyle: w > 0 && borderStyleVal === "none" ? "solid" : borderStyleVal }); }} className="w-full accent-[#7C3AED]" />
-            </div>
-          </div>
-        )}
-
-        {openPopover === "rounding" && (
-          <div className="mt-2 w-80 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-800 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-700">Corner rounding</span>
-                <input type="number" min={0} max={120} value={Math.min(120, radiusVal)} onChange={(e) => updateSelectedTargets({ radius: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} className="w-14 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs font-semibold text-slate-800" />
-              </div>
-              <input type="range" min={0} max={120} value={Math.min(120, radiusVal)} onChange={(e) => updateSelectedTargets({ radius: Number(e.target.value) })} className="w-full accent-[#7C3AED]" />
-            </div>
-            {pKind !== "circle" && pKind !== "line" && pKind !== "text" && (
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-700">Sides</span>
-                  <span className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-800">{sidesVal}</span>
-                </div>
-                <input type="range" min={3} max={4} step={1} value={sidesVal} onChange={(e) => updateSelectedTargets({ kind: Number(e.target.value) === 3 ? "triangle" : "rect" })} className="w-full accent-[#7C3AED]" />
-              </div>
-            )}
-          </div>
-        )}
-
-        {openPopover === "opacity" && (
-          <div className="mt-2 w-72 space-y-2 rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-800 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-700">Transparency</span>
-              <span className="rounded-lg border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-800">{opacityPct}%</span>
-            </div>
-            <input type="range" min={0} max={100} value={opacityPct} onChange={(e) => updateSelectedTargets({ opacity: Number(e.target.value) / 100 })} className="w-full accent-[#7C3AED]" />
-          </div>
-        )}
-
-        {openPopover === "spacing" && (
-          <div className="mt-2 w-72 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-800 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-700">Letter spacing</span>
-                <span className="rounded-lg border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-800">{letterSpacingVal}</span>
-              </div>
-              <input type="range" min={-4} max={20} step={0.5} value={letterSpacingVal} onChange={(e) => updateSelectedTargets({ letterSpacing: Number(e.target.value) })} className="w-full accent-[#7C3AED]" />
-            </div>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-700">Line spacing</span>
-                <span className="rounded-lg border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-800">{lineHeightVal}</span>
-              </div>
-              <input type="range" min={0.8} max={2.6} step={0.1} value={lineHeightVal} onChange={(e) => updateSelectedTargets({ lineHeight: Number(e.target.value) })} className="w-full accent-[#7C3AED]" />
-            </div>
-            <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-              <span className="text-xs font-medium text-slate-700">Anchor text box</span>
-              <div className="flex items-center gap-1">
-                {[{ val: "top", label: "Top" }, { val: "middle", label: "Mid" }, { val: "bottom", label: "Bot" }].map((opt) => (
-                  <button key={opt.val} type="button" onClick={() => updateSelectedTargets({ verticalAlign: opt.val })} className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${verticalAlignVal === opt.val ? "bg-violet-100 text-[#7C3AED]" : "text-slate-600 hover:bg-slate-100"}`}>{opt.label}</button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  };
+  const renderTopContextualToolbar = () => null;
 
   return (
     <section ref={canvasRef} onClick={(e) => { if (editingId) { setEditingId(null); return; } if (!e.shiftKey) commitSelection([], null); }} style={{ backgroundColor: bgColor || "#ffffff", backgroundImage: bgImage ? `url(${bgImage})` : undefined, minHeight: "520px" }} className="relative w-full overflow-visible bg-cover bg-center select-none">
-      {renderTopContextualToolbar()}
+      {renderTopContextualToolbar(hideFloatingToolbar)}
       {guides.xPct !== null && <div style={{ left: `${guides.xPct}%` }} className="pointer-events-none absolute inset-y-0 z-40 w-px border-l border-dashed border-[#2563EB]/80" />}
       {guides.yPct !== null && <div style={{ top: `${guides.yPct}%` }} className="pointer-events-none absolute inset-x-0 z-40 h-px border-t border-dashed border-[#2563EB]/80" />}
 
@@ -624,7 +457,7 @@ export function BlankCanvasSection({ bgColor = "#ffffff", bgImage = "", elements
         const heightPx = Number(item.height) || (isLine ? 14 : isImage ? 160 : kind === "pill" ? 56 : isText ? 0 : 140);
         const activeW = resizingState?.id === item.id ? resizingState.width : widthPx;
         const activeH = resizingState?.id === item.id ? resizingState.height : heightPx;
-        const fontSizePx = Number(item.fontSize) || 24;
+        const rawFontSize = Number(item.fontSize); const fontSizePx = Number.isFinite(rawFontSize) && rawFontSize > 0 ? Math.max(10, rawFontSize) : 24;
         const opacityVal = Number.isFinite(Number(item.opacity)) ? Math.max(0, Math.min(1, Number(item.opacity))) : 1;
         const cornerRadiusPx = Number(item.radius ?? 14);
         const borderWidthPx = Number(item.borderWidth ?? 2);
@@ -663,7 +496,7 @@ export function BlankCanvasSection({ bgColor = "#ffffff", bgImage = "", elements
               fontSize: isText ? `${fontSizePx}px` : undefined,
               cursor: isEditing ? "text" : draggingId === item.id ? "grabbing" : "grab",
             }}
-            className={`absolute flex items-center justify-center ${isDropTarget ? "ring-3 ring-emerald-500" : isEditing ? "ring-2 ring-[#7C3AED]" : isSelected ? "ring-2 ring-[#2563EB]" : "hover:ring-2 hover:ring-[#2563EB]/60"}`}
+            className={`absolute flex min-w-0 items-center justify-center overflow-hidden ${isDropTarget ? "ring-3 ring-emerald-500" : isEditing ? "ring-2 ring-[#7C3AED]" : isSelected ? "ring-2 ring-[#2563EB]" : "hover:ring-2 hover:ring-[#2563EB]/60"}`}
           >
             {isText ? (
               isCurved ? (
@@ -718,20 +551,21 @@ export function BlankCanvasSection({ bgColor = "#ffffff", bgImage = "", elements
                     }
                   }}
                   style={{
-                    fontFamily: item.fontFamily || undefined,
+                    fontFamily: item.fontFamily || "Inter, sans-serif",
                     fontWeight: item.fontWeight ?? 700,
                     fontStyle: item.fontStyle || "normal",
                     textDecoration: item.textDecoration || "none",
                     textTransform: item.textTransform || "none",
                     textAlign: item.textAlign || "left",
-                    letterSpacing: item.letterSpacing !== undefined ? `${item.letterSpacing}px` : undefined,
-                    lineHeight: item.lineHeight ?? 1.35,
-                    display: "block",
+                    letterSpacing: item.letterSpacing !== undefined && item.letterSpacing !== "" ? `${Number(item.letterSpacing)}px` : "normal",
+                    lineHeight: Number(item.lineHeight) > 0 ? Number(item.lineHeight) : 1.35,
+                    overflowWrap: "break-word",
+                    wordBreak: "normal",
+                    minWidth: 0,
                     width: "100%",
-                    alignItems: vAlignCss,
                     whiteSpace: "pre-wrap",
                   }}
-                  className={`h-full w-full px-2 py-1 break-words outline-none ${isEditing ? "cursor-text select-text" : "cursor-grab select-none"}`}
+                  className={`h-full min-w-0 w-full px-2.5 py-1.5 outline-none ${isEditing ? "cursor-text select-text" : "cursor-grab select-none"}`}
                 >
                   {item.text || "Editable Text"}
                 </div>
@@ -756,4 +590,3 @@ export function BlankCanvasSection({ bgColor = "#ffffff", bgImage = "", elements
     </section>
   );
 }
-
